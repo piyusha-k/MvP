@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GreenVenture - sustainable business advisor</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🌿</span>
+      <div>
+        <h1>GreenVenture</h1>
+        <p>Profitable businesses that don't cost the earth</p>
+      </div>
+    </div>
+    <div id="status" class="status idle"><span class="dot"></span><span id="statusText">Ready</span></div>
+    <div class="controls">
+      <label class="toggle" title="Start listening automatically after the advisor finishes speaking">
+        <input type="checkbox" id="handsFree"> Hands-free
+      </label>
+      <label class="toggle" title="Read the advisor's replies aloud">
+        <input type="checkbox" id="speakOut" checked> Voice
+      </label>
+      <select id="voiceSelect" title="Advisor voice" hidden></select>
+      <select id="sttLang" title="Speech recognition language">
+        <option value="en-US">English (US)</option>
+        <option value="en-GB">English (UK)</option>
+        <option value="en-IN">English (India)</option>
+        <option value="en-AU">English (Australia)</option>
+      </select>
+      <button id="downloadBtn" class="ghost" title="Download the business plan as Markdown">Download plan</button>
+      <button id="resetBtn" class="ghost" title="Start a new conversation">New session</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- Conversation -->
+    <section class="panel conversation">
+      <h2>Conversation</h2>
+      <div id="messages" class="messages"></div>
+      <div class="voicebar">
+        <div id="caption" class="caption" aria-live="polite"></div>
+        <div class="voice-row">
+          <button id="micBtn" class="mic" aria-label="Talk">
+            <svg viewBox="0 0 24 24" width="30" height="30"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>
+          </button>
+          <div class="mic-hint" id="micHint">Tap to talk, or hold <kbd>Space</kbd></div>
+          <button id="stopBtn" class="ghost small" title="Stop the advisor speaking">Stop voice</button>
+        </div>
+        <form id="textForm" class="textform">
+          <input id="textInput" type="text" placeholder="…or type here and press Enter" autocomplete="off">
+          <button type="submit">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Business model -->
+    <section class="panel model">
+      <div class="model-head">
+        <h2>Business model</h2>
+        <div id="variantTabs" class="variant-tabs"></div>
+      </div>
+      <div id="canvas" class="canvas empty-note">Tell the advisor your idea. The model builds here as it works.</div>
+      <div id="kpis" class="kpis"></div>
+      <nav class="tabs" id="tabs">
+        <button data-tab="money" class="active">Money</button>
+        <button data-tab="nature">Nature</button>
+        <button data-tab="evidence">Assumptions &amp; sources</button>
+        <button data-tab="changes">Changes</button>
+      </nav>
+      <div class="tab-body">
+        <div id="tab-money" class="tab active"></div>
+        <div id="tab-nature" class="tab"></div>
+        <div id="tab-evidence" class="tab"></div>
+        <div id="tab-changes" class="tab"></div>
+      </div>
+    </section>
+
+    <!-- Agent at work -->
+    <section class="panel agentwork">
+      <h2>Agent at work</h2>
+      <div class="subhead">Plan</div>
+      <ol id="plan" class="plan"><li class="empty-note">The agent writes its plan here.</li></ol>
+      <div class="subhead">Tool calls &amp; notes <span id="usage" class="usage"></span></div>
+      <div id="activity" class="activity"></div>
+    </section>
+  </main>
+
+  <div id="startOverlay" class="overlay">
+    <div class="overlay-card">
+      <div class="big-logo">🌿</div>
+      <h2>GreenVenture</h2>
+      <p>Your calm, expert advisor for businesses that make money without harming nature.</p>
+      <button id="startBtn" class="primary">Start conversation</button>
+      <p class="small-print" id="browserNote">Works best in Chrome or Edge. Allow microphone access when asked.</p>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

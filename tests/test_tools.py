@@ -1,0 +1,206 @@
+"""Unit tests for the deterministic tools: calculator, business-model engine, fact sheet, citation checks."""
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from greenventure.session import Session
+from greenventure.tools import run_tool, validate_input
+from greenventure.tools.business_model import BusinessModel
+from greenventure.tools.calculator import CalculationError, evaluate
+from greenventure.tools.facts import FactStore
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+# ------------------------------------------------------------------ calculator
+@pytest.mark.parametrize("expr,expected", [
+    ("2 + 3 * 4", 14),
+    ("1,200 * 20%", 240),
+    ("2^3", 8),
+    ("(38 + 6) / 100", 0.44),
+    ("max(1, 5, 3)", 5),
+    ("round(10 / 3, 2)", 3.33),
+    ("1000 / 4.54609", 219.96924),
+])
+def test_calculator(expr, expected):
+    assert evaluate(expr) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("expr", [
+    "__import__('os').system('ls')", "open('x')", "a.b", "1/0", "10**1000", "lambda: 1", "[1, 2]",
+])
+def test_calculator_rejects_unsafe_or_invalid(expr):
+    with pytest.raises(CalculationError):
+        evaluate(expr)
+
+
+def test_calculator_variables():
+    assert evaluate("kwh * price", {"kwh": 1000, "price": 0.44}) == pytest.approx(440)
+
+
+# -------------------------------------------------------------- business model
+ALLOW = lambda s: (True, s.split(":")[0], "")  # noqa: E731
+
+
+def ev_model():
+    bm = BusinessModel()
+    out = bm.update({
+        "profile": {"idea": "EV charging at a mall", "location": "Dubai"},
+        "inputs": [
+            {"name": "bays", "likely": 20, "source": "user", "unit": "bays"},
+            {"name": "sessions", "likely": 3, "pessimistic": 1.5, "optimistic": 5, "source": "assumption",
+             "note": "mall dwell time"},
+            {"name": "kwh_session", "likely": 20, "source": "user"},
+            {"name": "sell", "likely": 0.70, "source": "fact:EN-04"},
+            {"name": "buy", "likely": 0.44, "pessimistic": 0.50, "optimistic": 0.40, "source": "fact:EN-01"},
+            {"name": "charger", "likely": 30000, "pessimistic": 40000, "optimistic": 25000, "source": "assumption",
+             "note": "installer quote range"},
+            {"name": "ef", "likely": 0.4041, "source": "fact:EN-03"},
+        ],
+        "lines": [
+            {"id": "kwh_year", "kind": "metric", "formula": "bays * sessions * 365 * kwh_session", "unit": "kWh"},
+            {"id": "chargers", "kind": "capex", "formula": "bays * charger"},
+            {"id": "sales", "kind": "revenue", "formula": "kwh_year * sell"},
+            {"id": "power", "kind": "opex", "formula": "kwh_year * buy"},
+            {"id": "co2", "kind": "impact", "category": "carbon", "formula": "kwh_year * ef / 1000", "unit": "t CO2e"},
+        ],
+    }, ALLOW)
+    return bm, out
+
+
+def test_business_model_numbers_are_exact():
+    _, out = ev_model()
+    lk = out["results"]["financials"]["likely"]
+    kwh = 20 * 3 * 365 * 20
+    assert lk["annual_revenue"] == pytest.approx(kwh * 0.70)
+    assert lk["annual_opex"] == pytest.approx(kwh * 0.44)
+    assert lk["annual_profit"] == pytest.approx(kwh * (0.70 - 0.44))
+    assert lk["capex"] == 600000
+    assert lk["payback_years"] == pytest.approx(round(600000 / (kwh * 0.26), 2))
+    pess = out["results"]["financials"]["pessimistic"]
+    assert pess["annual_profit"] == pytest.approx(20 * 1.5 * 365 * 20 * (0.70 - 0.50))
+    assert pess["capex"] == 800000
+    co2 = out["results"]["impacts"][0]
+    assert co2["likely"] == pytest.approx(round(kwh * 0.4041 / 1000, 2))
+    assert out["results"]["top_drivers"][0]["input"] == "sessions"
+    assert out["results"]["unconfirmed_assumptions"][0]["name"] in ("sessions", "charger")
+
+
+def test_refinement_updates_and_logs_delta():
+    bm, first = ev_model()
+    out = bm.update({"reason": "budget cut", "inputs": [{"name": "bays", "likely": 10, "source": "user"}]}, ALLOW)
+    assert any("changed bays: 20 bays -> 10" in c for c in out["changes_applied"])
+    capex = next(d for d in out["recalculated_vs_previous"] if d["metric"] == "capex")
+    assert (capex["before"], capex["after"]) == (600000, 300000)
+    assert bm.history[-1]["reason"] == "budget cut"
+    # other inputs untouched: no rebuild
+    assert bm.variants["baseline"].inputs["sell"].likely == 0.70
+
+
+def test_greener_variant_compares_with_baseline():
+    bm, _ = ev_model()
+    out = bm.update({"variant": "greener", "copy_from": "baseline", "variant_description": "solar canopy",
+                     "inputs": [{"name": "ef", "likely": 0.1, "source": "calc", "note": "solar share"}]}, ALLOW)
+    imp = out["comparison_to_baseline"]["impacts_likely"][0]
+    assert imp["change_pct"] == pytest.approx((0.1 - 0.4041) / 0.4041 * 100, abs=0.01)
+    assert bm.variants["baseline"].inputs["ef"].likely == 0.4041
+
+
+def test_loss_making_and_formula_errors_are_reported():
+    bm = BusinessModel()
+    out = bm.update({
+        "inputs": [{"name": "price", "likely": 1, "source": "user"}],
+        "lines": [{"id": "rev", "kind": "revenue", "formula": "price * 100"},
+                  {"id": "cost", "kind": "opex", "formula": "price * 500"},
+                  {"id": "bad", "kind": "opex", "formula": "unknown_thing * 2"}],
+    }, ALLOW)
+    lk = out["results"]["financials"]["likely"]
+    assert lk["annual_profit"] == -400
+    assert lk["payback_years"] is None and "loses money" in lk["payback_note"]
+    assert "bad" in out["results"]["formula_errors"]
+    assert any("loss-making" in w for w in out["results"]["warnings"])
+
+
+def test_assumption_without_note_is_rejected():
+    bm = BusinessModel()
+    out = bm.update({"inputs": [{"name": "x", "likely": 1, "source": "assumption"}]}, ALLOW)
+    assert out["rejected"][0]["item"] == "x"
+    assert "x" not in bm.variants["baseline"].inputs
+
+
+# ------------------------------------------------------------------ fact sheet
+def test_starter_fact_sheet_loads_and_searches():
+    facts = FactStore.from_directory(ROOT / "data" / "facts")
+    assert len(facts) >= 15
+    assert facts.get("en-01").url.startswith("https://")
+    top = facts.search("how much does electricity cost per kWh for a business in Dubai", 3)
+    assert "EN-01" in [r["id"] for r in top]
+    assert facts.search("grid emission factor carbon")[0]["id"] == "EN-03"
+    assert facts.search("plastic cups ban")[0]["id"] == "WS-01"
+    assert "EN-02: DEWA electricity fuel surcharge" in facts.index_text()
+
+
+def test_pdf_fact_sheet_is_chunked(tmp_path):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    pdf = tmp_path / "Official Fact Sheet.pdf"
+    c = canvas.Canvas(str(pdf), pagesize=A4)
+    y = 800
+    for line in ["Idea 1: Solar car wash.", "Water use per wash is 150 litres.", "",
+                 "Idea 2: Rooftop farm.", "Lettuce sells for AED 12 per kg."]:
+        c.drawString(50, y, line)
+        y -= 20
+    c.save()
+    store = FactStore.from_directory(tmp_path)
+    assert len(store) >= 1
+    hit = store.search("car wash water per wash")[0]
+    assert hit["id"].startswith("OFS-P1") and "150 litres" in hit["text"]
+
+
+# --------------------------------------------------------- citations & dispatch
+def session():
+    return Session(FactStore.from_directory(ROOT / "data" / "facts"))
+
+
+def test_citations_are_checked_against_evidence():
+    s = session()
+    assert s.validate_source("fact:EN-01")[0]
+    assert s.validate_source("fact:EN-01, EN-02")[0]
+    ok, _, msg = s.validate_source("fact:ZZ-99")
+    assert not ok and "ZZ-99" in msg
+    ok, _, msg = s.validate_source("web:https://example.com/tariffs")
+    assert not ok and "not retrieved" in msg
+    s.remember_url("https://example.com/tariffs/")
+    assert s.validate_source("web:https://example.com/tariffs")[0]
+    assert not s.validate_source("my memory")[0]
+
+
+def test_dispatch_validates_inputs_and_never_raises():
+    s = session()
+    assert validate_input("calculate", {"calculations": "oops"})
+    result, is_error = asyncio.run(run_tool("calculate", {"calculations": "oops"}, s))
+    assert is_error and "problems" in result
+    result, is_error = asyncio.run(run_tool("calculate", {"calculations": [
+        {"label": "kWh", "expression": "20 * 3 * 365 * 20", "name": "kwh"},
+        {"label": "revenue", "expression": "kwh * 0.7"}]}, s))
+    assert not is_error and result["results"][1]["result"] == pytest.approx(306600)
+    result, is_error = asyncio.run(run_tool("update_business_model", {
+        "inputs": [{"name": "tariff", "likely": 0.44, "source": "web:https://never-seen.example"}]}, s))
+    assert not is_error and result["rejected"][0]["item"] == "tariff"
+    result, is_error = asyncio.run(run_tool("lookup_facts", {"query": "landfill fee"}, s))
+    assert result["results"][0]["id"] == "WS-02" and "WS-02" in s.facts_used
+
+
+def test_web_search_failure_is_reported_not_raised(monkeypatch):
+    from greenventure import tools as tools_mod
+    from greenventure.tools.search import ToolUnavailable
+
+    async def boom(query):
+        raise ToolUnavailable("Web search unavailable (offline)")
+
+    monkeypatch.setattr(tools_mod, "web_search", boom)
+    result, is_error = asyncio.run(run_tool("web_search", {"query": "x"}, session()))
+    assert is_error and "Do not guess" in result["what_to_do"]

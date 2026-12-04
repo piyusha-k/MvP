@@ -1,0 +1,13 @@
+# Tested versions are pinned exactly in requirements-lock.txt (use it if a fresh install misbehaves).
+anthropic>=2.17
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+python-dotenv>=1.0
+pypdf>=4.0
+ddgs>=9.0
+# opentelemetry-api 1.46.0 changed get_logger() and breaks FastAPI's built-in request telemetry
+opentelemetry-api>=1.44,<1.46
+# tests only
+pytest>=8.0
+reportlab>=4.0
