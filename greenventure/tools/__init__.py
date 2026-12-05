@@ -232,6 +232,44 @@ TOOL_SCHEMAS.append({
     },
 })
 
+TOOL_SCHEMAS.append({
+    "name": "flag_risk",
+    "description": (
+        "Raise or clear a red flag on one variant: a show-stopper the entrepreneur must see before anything else, "
+        "shown as a red banner on the business model. Use it when the idea (or part of it) is illegal or banned "
+        "(kind 'law', e.g. title 'Blocked by law'), unsafe (kind 'safety'), seriously harms nature ('nature'), "
+        "or another deal-breaker ('other'). Every flag needs a source: law and safety flags must cite the rule "
+        "with fact:<ID> or web:<URL>. Money-loss flags are added automatically from the numbers - do not raise "
+        "them. Flags belong to one variant: a greener variant starts with none, so clear or don't re-raise a "
+        "problem the new design fixes. Clear a flag by its title when it no longer applies."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "variant": {"type": "string", "description": "'baseline' (default) or e.g. 'greener'"},
+            "reason": {"type": "string"},
+            "flags": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["law", "safety", "nature", "other"]},
+                        "title": {"type": "string", "description": "Short banner text, e.g. 'Blocked by law'"},
+                        "detail": {"type": "string",
+                                   "description": "One sentence: the rule or number, from when, and what it means"},
+                        "source": {"type": "string", "description": _SOURCE_HELP},
+                        "severity": {"type": "string", "enum": ["blocker", "warning"],
+                                     "description": "blocker = cannot go ahead as designed (default for law)"},
+                    },
+                    "required": ["kind", "title", "detail", "source"],
+                },
+            },
+            "clear": {"type": "array", "items": {"type": "string"},
+                      "description": "Titles (or ids) of flags that no longer apply"},
+        },
+    },
+})
+
 TOOL_NAMES = {t["name"] for t in TOOL_SCHEMAS}
 
 
@@ -336,6 +374,10 @@ async def run_tool(name: str, args: dict[str, Any], session: "Session") -> tuple
             out = session.model.rate_sustainability(args, session.validate_source)
             return out, bool(out.get("rejected")) and not out.get("applied")
 
+        if name == "flag_risk":
+            out = session.model.flag_risks(args, session.validate_source)
+            return out, bool(out.get("rejected")) and not (out["raised"] or out["cleared"])
+
         return {"error": f"Unknown tool {name}"}, True
     except ToolUnavailable as exc:
         return {"error": str(exc), "what_to_do": "Tell the entrepreneur this lookup failed. Use the fact sheet, ask "
@@ -380,4 +422,11 @@ def summarise(name: str, args: dict[str, Any], result: dict[str, Any], is_error:
         if result.get("rejected"):
             parts.append(f"{len(result['rejected'])} rejected")
         return ", ".join(parts)
+    if name == "flag_risk":
+        parts = [f"{result.get('variant')}: "]
+        parts.append(", ".join([f"raised {f}" for f in result.get("raised", [])]
+                               + [f"cleared {f}" for f in result.get("cleared", [])]) or "no change")
+        if result.get("rejected"):
+            parts.append(f", {len(result['rejected'])} rejected")
+        return "".join(parts)[:200]
     return ""

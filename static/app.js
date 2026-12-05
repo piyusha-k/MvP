@@ -236,6 +236,7 @@ async function sendMessage(text) {
   const ctx = { bubble, text: "", notes: null, tools: {}, error: false };
   app.busy = true;
   app.turnEnded = false;
+  setLiveStage("thinking");
   setStatus("thinking");
   activityTurn(text);
   try {
@@ -266,6 +267,7 @@ async function sendMessage(text) {
   } finally {
     app.busy = false;
     app.turnEnded = true;
+    setLiveStage(null);
     ttsFlush();
     if (!ctx.text && !ctx.error) ctx.bubble.remove();
     if (tts.pending === 0) onSpeechIdle();
@@ -295,10 +297,12 @@ function handleEvent(ev, ctx) {
       addNote(ctx, ev.delta);
       break;
     case "tool_start":
+      setLiveStage(stageForTool(ev.name));
       ctx.notes = null;
       ctx.tools[ev.id] = activityTool(ev.name);
       break;
     case "tool_call":
+      setLiveStage(stageForTool(ev.name, ev.input));
       (ctx.tools[ev.id] || (ctx.tools[ev.id] = activityTool(ev.name))).querySelector(".input").textContent =
         JSON.stringify(ev.input, null, 2);
       break;
@@ -320,6 +324,7 @@ function handleEvent(ev, ctx) {
       showError(ctx, ev.message, ev.detail);
       break;
     case "turn_end":
+      setLiveStage(null);
       if (ctx.text && ev.sources) renderSources(ctx.bubble, ev.sources);
       if (ev.usage) $("usage").textContent = `${ev.seconds}s · ${ev.usage.api_calls} calls`;
       break;
@@ -372,6 +377,7 @@ function renderDashboard(d) {
   if (!d) return;
   app.dashboard = d;
   renderPlan(d.plan || []);
+  renderProgress(d.progress);
   const m = d.model;
   const names = Object.keys(m.variants || {});
   if (names.length > app.variantCount) app.variant = names[names.length - 1]; // show a newly created variant
@@ -383,6 +389,7 @@ function renderDashboard(d) {
   renderCanvas(m.profile || {});
   const v = app.variant ? m.variants[app.variant] : null;
   const cur = m.profile?.currency || "AED";
+  renderRedFlags(v, d);
   renderKpis(v, m, cur);
   renderMoney(v, cur);
   renderNature(v, m);
@@ -664,6 +671,65 @@ function renderChanges(history) {
   </div>`).join("");
 }
 
+// ----------------------------------------------------------- progress bar
+// Stage status comes from the server (what is on the board); the live stage comes from the tool
+// the agent is running right now, so judges always see what it is doing.
+function stageForTool(name, input) {
+  const greener = input && input.variant && String(input.variant).toLowerCase() !== "baseline";
+  if (["lookup_facts", "web_search", "read_webpage"].includes(name)) return "research";
+  if (name === "calculate") return "money";
+  if (name === "update_business_model") return greener ? "greener" : "money";
+  if (name === "rate_sustainability") return greener ? "greener" : "nature";
+  return "thinking"; // update_plan, flag_risk: keep pulsing the current stage
+}
+function setLiveStage(stage) {
+  app.liveStage = stage;
+  renderProgress(app.dashboard?.progress);
+}
+function renderProgress(p) {
+  const stages = p?.stages;
+  if (!stages) return;
+  const live = app.liveStage === "thinking" ? stages.find((s) => s.status === "current")?.key : app.liveStage;
+  const mark = { done: "✓", skipped: "–", current: "", todo: "" };
+  const word = { done: "done", skipped: "skipped", current: "next", todo: "to do" };
+  $("progress").innerHTML = stages.map((s, i) => {
+    const working = s.key === live;
+    const tip = working ? "working on this now" : word[s.status];
+    return `${i ? '<span class="arrow" aria-hidden="true">→</span>' : ""}<span class="stage ${s.status}${working ? " working" : ""}" title="${esc(s.label)}: ${tip}">` +
+      `<span class="dot" aria-hidden="true">${mark[s.status] || i + 1}</span>${esc(s.label)}${working ? '<span class="sr"> (working on this now)</span>' : ""}</span>`;
+  }).join("");
+}
+
+// -------------------------------------------------------------- red flags
+function flagSource(f, d) {
+  if (f.source_kind === "fact") {
+    const ids = f.source.slice(5).split(/[\s,;+&]+/).filter(Boolean);
+    return ids.map((id) => {
+      const fact = (d.facts_used || []).find((x) => x.id === id.toUpperCase());
+      const label = `Fact sheet ${esc(id.toUpperCase())}${fact ? " · " + esc(fact.title) : ""}`;
+      return fact?.url ? `<a href="${esc(fact.url)}" target="_blank" rel="noopener">${label}</a>` : label;
+    }).join(", ");
+  }
+  if (f.source_kind === "web") {
+    const url = f.source.slice(4).trim();
+    let host = url;
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (_) { /* keep url */ }
+    return `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(host)}</a>`;
+  }
+  if (f.source_kind === "user") return "The entrepreneur";
+  if (f.source_kind === "assumption") return "Assumption - to confirm";
+  return esc(f.source);
+}
+function renderRedFlags(v, d) {
+  const flags = v?.red_flags || [];
+  const icon = { law: "⚖", safety: "⚠", money: "▼", nature: "🌿", other: "!" };
+  $("redFlags").innerHTML = flags.map((f) => `<div class="red-flag ${esc(f.severity)}" role="alert">
+      <span class="icon" aria-hidden="true">${icon[f.kind] || "!"}</span>
+      <div class="text"><b>${esc(f.title)}</b> <span class="detail">${esc(f.detail)}</span>
+        <div class="src">Source: ${flagSource(f, d)}</div></div>
+    </div>`).join("");
+}
+
 // -------------------------------------------------------------- plan export
 function scorecardMarkdown(v) {
   const card = v.sustainability;
@@ -695,6 +761,9 @@ function planMarkdown() {
       md += `| Impact / yr | Pessimistic | Likely | Optimistic | Unit |\n|---|---:|---:|---:|---|\n`;
       for (const i of v.results.impacts) md += `| ${i.label} | ${num(i.pessimistic)} | ${num(i.likely)} | ${num(i.optimistic)} | ${i.unit} |\n`;
       md += "\n";
+    }
+    if ((v.red_flags || []).length) {
+      md += `### Red flags\n\n` + v.red_flags.map((f) => `- **${f.title}** (${f.severity}): ${f.detail} Source: ${f.source}`).join("\n") + "\n\n";
     }
     md += scorecardMarkdown(v);
     md += `### Inputs and sources\n\n| Input | Likely | Range | Unit | Source | Note |\n|---|---:|---|---|---|---|\n`;
