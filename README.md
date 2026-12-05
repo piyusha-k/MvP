@@ -1,186 +1,150 @@
-# GreenVenture: a voice AI agent for profitable businesses that don't harm nature
+GreenVenture: a voice AI agent for profitable businesses that don't harm nature
+AI Tech Fest 2026 · Challenge 3 (AI Agent) · Team MvP: Devina, Piyusha, Muntaha
 
-**AI Tech Fest 2026 · Challenge 3 (AI Agent, "GreenVenture")**
+Live app: https://mvp-iuwb.onrender.com (open it in Chrome or Edge)
+Code: https://github.com/piyusha-k/MvP
+An entrepreneur pitches a business idea out loud. GreenVenture listens and asks the two or three questions that matter most. Then it gets to work: it plans its steps, looks figures up in the fact sheet or on the web, builds a business model with pessimistic, likely and optimistic cases, scores the impact on nature, designs a greener version, and speaks the results back. Every number on screen is computed by a tool and shows its source. When the entrepreneur changes something ("my budget is only 300k", "the mall wants 10 per cent"), the agent updates only what changed and says what moved, from what to what.
 
-An entrepreneur pitches an idea out loud. GreenVenture listens, asks two or three smart questions, then *works*:
-it plans its steps, looks figures up in the fact sheet (or on the web), builds a business model in a small
-auditable spreadsheet engine, checks energy, water, waste, carbon and end of life, designs a greener variant,
-and speaks the results back. Each number on screen is computed by a tool and linked to its source. When the
-entrepreneur changes something ("my budget is only 300k", "the mall wants a cut"), the agent updates only
-what changed and says what moved, from what to what.
+GreenVenture: conversation, business model, sustainability scorecard and the agent's plan
 
-## What judges will see
+Run it on your own computer
+You need about 10 minutes. The app runs on Windows, macOS and Linux.
 
-| Criterion | How GreenVenture does it |
-|---|---|
-| Agentic behaviour | The agent writes and updates a **plan** (shown live), chooses its own **tool calls** (7 tools), and **refines** the existing model when information changes. A change log records every recalculation. |
-| Business model | Customers, value proposition, how it makes money, capex, revenue, running costs, profit, margin and **payback** in **pessimistic / likely / optimistic** cases, plus the inputs that move profit most (sensitivity). |
-| Environmental reasoning | Impact lines for energy, water, waste, carbon and end of life, built from the same inputs; an honest verdict; a **"greener" variant** compared side by side with the baseline (cost, savings, payback, impact change). |
-| Evidence and sources | Every input carries a source: `user`, `fact:<ID>`, `web:<URL>`, `calc` or `assumption`. **Citations are verified**: unknown fact IDs and URLs the agent never retrieved are rejected by the engine. Unsourced figures are flagged amber as "assumption, to confirm". |
-| Assumptions and calculations | All arithmetic is done by a safe calculator and the model engine, never by the language model. Ranges are explicit and the agent states its key assumptions aloud before each estimate. |
-| Voice | Browser speech-to-text and text-to-speech (free, no keys); tap-to-talk, hold-Space push-to-talk, optional hands-free mode, barge-in (tap the mic or press Space while the agent is talking or working, and it stops and listens), and sentence-by-sentence streaming speech. |
-| Robustness | Tool failures come back as explained errors (the agent says so instead of guessing); malformed tool input is never run; API features the account doesn't support are switched off automatically and the request is retried; interrupts never corrupt the conversation; transcription errors are checked with the entrepreneur. |
-| Code and reproducibility | About 2,700 lines of plain Python and two HTML pages with plain JavaScript; 48 automated tests (no API key needed); `--check` self-test. |
+1. Install what you need (once)
+Python 3.10 or newer from https://www.python.org/downloads/. On Windows, tick "Add python.exe to PATH" on the first screen of the installer.
+Chrome or Edge. Speech recognition doesn't work in Firefox and works poorly in Safari.
+A Google Gemini API key. Go to https://aistudio.google.com, sign in with a Google account and click Get API key. The key is free, but the free tier allows only a small number of requests a day per model, and one answer from the advisor can use several requests. For more than a short try-out, turn on billing for the key.
+Git (optional) from https://git-scm.com. Without Git, download the code as a ZIP instead (step 2).
+2. Save the code on your computer
+With Git, open a terminal (on Windows, PowerShell) and run:
 
-## What makes it different
+git clone https://github.com/piyusha-k/MvP.git
+cd MvP
+Without Git, open https://github.com/piyusha-k/MvP, click the green Code button, then Download ZIP. Unzip it, then open a terminal in the unzipped MvP-main folder (or cd into it).
 
-- **Sustainability Scorecard (live chart).** A dedicated panel, outside the chat, scores the business 0 to 100 on
-  energy, water, waste, carbon, materials, end of life and biodiversity, on a fixed rubric (50 = typical for the
-  sector). Bars are coloured by status (with icons, never colour alone), and a "Where it is not sustainable" list
-  names each hotspot with its reason and fix. The greener variant shows the baseline as a tick on every bar.
-  Every rating must cite impact lines or sources; the engine rejects unsupported ratings.
-- **Pop-out scorecard.** "Pop out" opens the chart in its own window that updates live, so it can sit on a second
-  screen or projector while the entrepreneur talks.
-- **What-if sandbox.** The decision-maker drags any input (price, volume, wages...) and sees profit, payback,
-  investment and impacts recalculated instantly by the same engine, with no AI call and no change to the model.
-  "Ask the advisor to apply these" turns the experiment into a real, logged change.
-- **Demo mode.** "Demo" loads a sample business (a mobile car wash in Dubai) through the real engine, so the
-  dashboard can be explored without an API key.
-- **Dark mode.** Follows the system setting, or toggle it in the top bar (remembered, shared with the pop-out).
+3. Install the app (once)
+Windows (PowerShell):
 
-## Quick start (about 5 minutes)
-
-Requirements: Python 3.10+, **Chrome or Edge** (for speech recognition), a microphone, internet access, and a
-Google Gemini API key (free from aistudio.google.com). Claude also works: set `GV_PROVIDER=anthropic`.
-
-```bash
-git clone <your-repo-url> greenventure && cd greenventure
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env               # Windows: copy .env.example .env
-```
+copy .env.example .env
+notepad .env
+macOS or Linux:
 
-Credentials: create a key at **aistudio.google.com → Get API key** and put it in `.env` as
-`GEMINI_API_KEY=...`. (For Claude instead: `GV_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...`, or `ant auth login`.)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+open -e .env          # Linux: nano .env
+The last command opens the settings file .env. Paste your key after GEMINI_API_KEY= and save the file. Keep .env private: it is listed in .gitignore, so Git won't upload it.
 
-```bash
-python -m greenventure.cli --check   # checks fact sheet, calculator, web search and the language model API
-python -m greenventure               # starts the server
-```
+4. Check and start it
+python -m greenventure.cli --check
+python -m greenventure
+The first command checks the fact sheet, the calculator, web search and your key. The second starts the app. Open http://127.0.0.1:8000 in Chrome or Edge.
 
-Open **http://127.0.0.1:8000** in Chrome or Edge, click **Start conversation**, allow the microphone, then tap
-the mic (or hold **Space**) and pitch your idea. You can also type.
+5. Use it
+Click Start conversation and allow the microphone.
+Tap the mic (or hold Space) and pitch your idea, for example "I want to open a café in Dubai that cuts food and plastic waste." You can also type.
+Answer the advisor's questions. Watch the progress bar, the plan and the tool calls while it works.
+Look at Money, Nature, What-if, Assumptions & sources and Changes, and switch between baseline and greener.
+Change something ("the landlord wants 10 per cent of revenue") and watch it update.
+No key yet? Click Demo to load a sample business (a mobile car wash in Dubai) and explore the whole dashboard. Demo mode doesn't use the AI.
 
-Text-only mode in the terminal (no microphone): `python -m greenventure.cli`.
+Stopping and starting again
+Press Ctrl+C in the terminal to stop the app. To start it again later, open a terminal in the MvP folder, activate the environment and start the app:
 
-### Add the official fact sheet
+.venv\Scripts\Activate.ps1
+python -m greenventure
+On macOS or Linux, use source .venv/bin/activate instead of the first line.
 
-Copy the organisers' fact sheet (PDF, Markdown, text or JSON) into `data/facts/` and restart. It is indexed
-alongside the starter sheet; the agent searches it first and cites entries by ID. See `data/facts/README.md`.
+Optional: text-only mode and tests
+python -m greenventure.cli      # chat in the terminal, no microphone
+python -m pytest -q             # 68 tests; no API key or internet needed
+What it does
+What judges look for	How GreenVenture does it
+Agentic behaviour	Writes and updates a visible plan, chooses its own tool calls (8 tools) and refines the existing model when information changes. A progress bar (Questions → Research → Money → Nature → Greener plan → Done) shows where it is.
+Business model	Customers, value proposition, how it makes money, investment, revenue, running costs, profit, margin and payback in pessimistic / likely / optimistic cases, plus the inputs that move profit most.
+Environmental reasoning	A Sustainability Scorecard rates energy, water, waste, carbon, materials, end of life and biodiversity from 0 to 100 (50 = typical for the sector), lists where the business is not sustainable, and compares a costed greener version with the baseline.
+Evidence and sources	Every input carries a source: the entrepreneur, a fact-sheet ID, a web page, a calculation or a labelled assumption. The engine rejects fact IDs that don't exist and web pages the agent never read. A Sources line sits under every reply.
+Calculations	All arithmetic is done by a safe calculator and the model engine, never by the language model.
+Honesty and red flags	Red-flag banners for ideas that lose money in the pessimistic case, break a law, are unsafe or harm nature. Law and safety flags must cite a source; money flags come straight from the numbers.
+Voice	Free browser speech-to-text and text-to-speech; tap to talk or hold Space; optional hands-free mode; tap the mic while the agent talks or works to interrupt it.
+Robustness	Tool failures come back as explained errors, so the agent says so instead of guessing. Bad tool input is never run. Rate limits are retried, and a used-up daily allowance gets a plain message.
+Also in the app:
 
-## How it works
+What-if sandbox. Drag any input (price, volume, wages...) and see profit, payback and impacts recalculated instantly by the same engine, with no AI call. "Ask the advisor to apply these" makes it a real, logged change.
+Pop-out scorecard. Opens the scorecard in its own window that updates live, for a second screen or projector.
+Download plan saves the business plan as Markdown. Dark mode is in the top bar.
+How it works
+ Browser (Chrome/Edge)             Python server (FastAPI)                               Google Gemini
+ ┌──────────────────────┐  text  ┌────────────────────────────────────────────┐ request ┌──────────────┐
+ │ mic → speech-to-text │ ─────► │ agent loop (greenventure/gemini_agent.py)  │ ──────► │ Gemini Flash │
+ │ dashboard ◄── events │ ◄───── │   plan → tool calls → results → reply      │ ◄────── │ (or Claude)  │
+ │ speaker ◄── TTS      │  SSE   │ 8 tools · business-model engine            │         └──────────────┘
+ └──────────────────────┘        │ session: history, model, sources           │──► fact sheet (data/facts)
+                                 └────────────────────────────────────────────┘──► web (DuckDuckGo, Wikipedia)
+Listen. The browser turns speech into text and sends it to /api/chat.
+Think and act. The agent loop sends the system prompt (greenventure/prompts.py), the 8 tool definitions (greenventure/tools/__init__.py) and the conversation to Gemini. Gemini decides what to do next: update the plan, ask a question, look up a fact, search the web, calculate, update the business model, rate sustainability or raise a red flag. Our code runs each tool and sends the result back. This repeats until the agent has an answer.
+Show and speak. Every step streams to the browser: the activity panel shows the agent working, the dashboard redraws from the model, and each sentence is spoken as soon as it is complete.
+The business-model engine (greenventure/tools/business_model.py) is a small spreadsheet the agent edits through one tool. Inputs are named numbers with pessimistic, likely and optimistic values and a source. Lines are formulas for investment, revenue, running costs and impacts. Variants are the baseline and a greener copy with only the differences changed. Every update recalculates all three cases and records what changed.
 
-```
- Browser (Chrome/Edge)                         Python server (FastAPI)                     Anthropic API
- ┌──────────────────────┐  text  ┌──────────────────────────────────────────┐  stream  ┌──────────────┐
- │ mic → speech-to-text │ ─────► │ agent loop (greenventure/agent.py)        │ ───────► │ Claude Opus  │
- │ dashboard ◄── events │ ◄───── │   plan → tool calls → results → reply     │ ◄─────── │ 5.5          │
- │ speaker ◄── TTS      │  SSE   │ tools: update_plan, lookup_facts,         │          └──────────────┘
- └──────────────────────┘        │   web_search, read_webpage, calculate,    │
-                                 │   update_business_model                   │──► fact sheet (data/facts)
-                                 │ session: history, model, evidence trail   │──► web (DuckDuckGo/Wikipedia)
-                                 └──────────────────────────────────────────┘
-```
+Add the official fact sheet
+Copy the organisers' fact sheet (PDF, Markdown, text or JSON) into data/facts/ and restart. The agent searches it first and cites entries by ID. See data/facts/README.md.
 
-1. **Listen.** The browser transcribes speech and sends the text to `/api/chat`.
-2. **Think and act.** `agent.py` streams a Claude request with the system prompt (`prompts.py`) and seven tools.
-   Claude decides what to do: update its plan, ask questions, look up facts, search, calculate, or update the
-   business model. Tools run locally; results go back to Claude; the loop repeats until it has an answer.
-3. **Show and speak.** Every event (tool start, result, progress note, text) streams to the browser over SSE:
-   the activity feed shows the agent working, the dashboard redraws from the model state, and sentences are
-   spoken as soon as they are complete.
-
-The system prompt is in `greenventure/prompts.py` and the tool definitions are in `greenventure/tools/__init__.py`.
-
-### The business-model engine (`greenventure/tools/business_model.py`)
-
-A tiny spreadsheet the agent edits through one tool call:
-
-- **inputs**: named numbers with `pessimistic / likely / optimistic` values, a unit, a **source** and a note;
-- **lines**: formulas over inputs: `capex`, `revenue` (per year), `opex` (per year), `impact` (per year, with a
-  category) and `metric` (helpers such as yearly kWh);
-- **variants**: `baseline`, plus e.g. `greener` copied from it with only the differences changed.
-
-Every update recalculates all three cases, payback, margin, the top profit drivers and warnings (loss-making,
-missing cost lines, unused inputs), and records a diff, which is what makes refinement visible.
-
-## Configuration (`.env`)
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `GV_PROVIDER` | `gemini` | `gemini` (Google, `greenventure/gemini_agent.py`) or `anthropic` (Claude, `greenventure/agent.py`) |
-| `GEMINI_API_KEY` | – | Google Gemini API key (from aistudio.google.com) |
-| `ANTHROPIC_API_KEY` | – | Claude API key, only for `GV_PROVIDER=anthropic` (or use `ant auth login`) |
-| `GV_MODEL` | `gemini-3.8-flash` / `claude-opus-5-5` | Model for the chosen provider |
-| `GV_EFFORT` | `low` | Thinking effort: `low` is fastest for live voice; `medium` is more careful |
-| `GV_FAST` | `true` | Claude only: fast mode (faster output, premium price); turned off automatically if unavailable |
-| `GV_PROGRESS_NOTES` | `true` | Show short progress notes between tool calls |
-| `GV_REFUSAL_FALLBACK` | `true` | Server-side fallback model if a request is declined by a safety classifier |
-| `GV_SEARCH` | `free` | `free` = ddgs metasearch + Wikipedia; `anthropic` = Claude's built-in web search (paid per search) |
-| `GV_PORT` | `8000` | Server port |
-
-## Tests
-
-```bash
-python -m pytest -q
-```
-
-33 tests, no network or API key needed: exact arithmetic of the engine, refinement diffs, greener-variant
-comparison, unsafe-expression rejection, citation checking, fact-sheet search (Markdown and PDF), and the agent
-loop against a scripted fake Claude (tool round-trips, valid append-only history, automatic feature fallback,
-interrupts, malformed tool input, missing credentials, SSE streaming).
-
-## Live demo tips
-
-- Use **Chrome or Edge** and a **headset or earphones**, so the laptop microphone doesn't hear the agent speaking.
-  Expo halls are noisy, so prefer **tap-to-talk or hold-Space** over hands-free mode.
-- Run `--check` and one warm-up conversation before your slot (this also warms the prompt cache).
-- Put the official fact sheet in `data/facts/` and confirm `fact_sheet_entries` at `/api/health`.
-- Tap the mic (or press Space) to interrupt the agent; **New session** clears everything; **Download plan** saves
-  the model as Markdown.
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| "No API key found" | Set `GEMINI_API_KEY` in `.env` (or `ANTHROPIC_API_KEY` with `GV_PROVIDER=anthropic`) and restart |
-| Mic button does nothing / "needs Chrome or Edge" | Firefox and some Safari versions have no speech recognition; use Chrome or Edge, or type |
-| "Microphone blocked" | Click the camera/mic icon in the address bar and allow the microphone for 127.0.0.1 |
-| "Speech service unreachable" | Chrome's speech recognition needs internet; check Wi-Fi or type instead |
-| Agent repeats what it said | The mic is hearing the speaker: use a headset, or untick Hands-free |
-| Web search fails | Fine: the agent says so and uses the fact sheet or asks; check internet/firewall |
-| Replies are slow | Keep `GV_EFFORT=low` and `GV_FAST=true`; turn off the VPN; check `/api/health` |
-| Errors after a fresh install (a library released a breaking change) | `pip install -r requirements-lock.txt` installs the exact versions the tests passed with |
-
-## Project layout
-
-```
+Settings (.env)
+Variable	Default	Meaning
+GV_PROVIDER	gemini	gemini (Google) or anthropic (Claude)
+GEMINI_API_KEY	–	Your Gemini key from aistudio.google.com
+GV_MODEL	gemini-3.8-flash	Leave empty for the default. If you see the daily-allowance message, try gemini-3.6-flash, gemini-3.5-flash or gemini-3.5-flash-lite; each model has its own free allowance
+GV_EFFORT	low	How hard the model thinks: low is fastest for voice; medium is more careful
+GV_PROGRESS_NOTES	true	Show short progress notes between tool calls
+GV_SEARCH	free	Web evidence from DuckDuckGo, Bing and Brave metasearch plus Wikipedia, no key needed
+GV_HOST, GV_PORT	127.0.0.1, 8000	Where the app listens
+ANTHROPIC_API_KEY	–	Only for GV_PROVIDER=anthropic (default model claude-opus-5-5)
+Troubleshooting
+Problem	Fix
+python is not recognised (Windows)	Reinstall Python and tick "Add python.exe to PATH", or use py instead of python
+"Running scripts is disabled on this system" (PowerShell)	Run Set-ExecutionPolicy -Scope CurrentUser RemoteSigned once, answer Y, then activate again
+"No API key found"	Put your key after GEMINI_API_KEY= in .env, save, and restart the app
+"Used up today's free Gemini allowance"	Set GV_MODEL=gemini-3.6-flash (or another model above) in .env and restart, or turn on billing for the key
+"model ... was not found"	Leave GV_MODEL= empty or use one of the models above
+The mic button does nothing	Use Chrome or Edge, or type instead
+"Microphone blocked"	Click the camera/mic icon in the address bar and allow the microphone
+The agent hears itself	Use headphones, or untick Hands-free
+Web search fails	The agent says so and uses the fact sheet or asks you; check the internet connection
+Errors after a fresh install	pip install -r requirements-lock.txt installs the exact versions we tested
+Put your own copy online (Render)
+Sign in at https://render.com with GitHub and choose New → Web Service, then this repository.
+Build command: pip install -r requirements.txt. Start command: uvicorn greenventure.server:app --host 0.0.0.0 --port $PORT
+Add the environment variables GEMINI_API_KEY, GV_PROVIDER=gemini and, if needed, GV_MODEL.
+Create the service and open the onrender.com link when it says Live. Free services sleep when idle, so the first visit can take up to a minute.
+Project layout
 greenventure/
-  agent.py            agent loop: streaming Claude calls, tool execution, interrupts, graceful degradation
+  gemini_agent.py     agent loop for Google Gemini (default): tool calls, retries, interrupts
+  agent.py            the same loop for Claude (GV_PROVIDER=anthropic)
   prompts.py          system prompt
-  session.py          per-conversation state + citation checks
-  server.py           FastAPI: UI, SSE chat stream, state, reset, interrupt, health
+  session.py          conversation state and source checks
+  demo.py             the Demo business
+  server.py           web server: page, chat stream, state, what-if, demo, reset, interrupt, health
   cli.py              terminal chat and --check self-test
   config.py           settings from .env
   tools/
-    __init__.py       tool schemas sent to Claude + dispatcher + input validation
-    business_model.py scenario engine (inputs, formula lines, variants, payback, sensitivity, diffs)
-    calculator.py     safe arithmetic (AST whitelist)
-    facts.py          fact-sheet loader (md/txt/pdf/json) + BM25 search
-    search.py         free web search (ddgs, Wikipedia fallback) + page/PDF reader
-static/               index.html, app.js (voice + dashboard), style.css
-data/facts/           starter_fact_sheet.md (+ put the official fact sheet here)
-tests/                test_tools.py, test_agent.py
-```
-
-## Models and tools
-
-| Component | What | Cost |
-|---|---|---|
-| Language model | Google Gemini (default `gemini-3.8-flash`; streaming, thinking, function calling) or Claude Opus 5.5 | free tier / pay per token |
-| Speech-to-text | Web Speech API `SpeechRecognition` in Chrome/Edge | free |
-| Text-to-speech | Web Speech API `speechSynthesis` (system/browser voices) | free |
-| Web evidence | `ddgs` metasearch (DuckDuckGo, Bing, Brave…) with Wikipedia API fallback; `httpx` + `pypdf` page reader | free |
-| Maths | Custom safe calculator and scenario engine (Python) | free |
-| Fact sheet search | BM25 keyword search over Markdown/PDF/JSON (Python) | free |
+    __init__.py       the 8 tool definitions, input checks and dispatcher
+    business_model.py scenario engine: inputs, formulas, variants, payback, scorecard, red flags
+    calculator.py     safe arithmetic
+    facts.py          fact-sheet loader and search
+    search.py         free web search and page reader
+    sources.py        builds the Sources line under each reply
+static/               index.html, app.js, style.css (main app); scorecard.html, scorecard.js (pop-out)
+data/facts/           starter_fact_sheet.md (put the official fact sheet here too)
+tests/                68 tests that need no API key
+Models and tools
+Part	What we use	Cost
+Language model	Google Gemini Flash (default) or Claude, with function calling	free tier, or pay per use
+Speech-to-text	Web Speech API in Chrome/Edge	free
+Text-to-speech	Browser and system voices	free
+Web evidence	ddgs metasearch with a Wikipedia fallback; httpx and pypdf to read pages	free
+Maths	Our own safe calculator and scenario engine	free
+Fact-sheet search	Keyword (BM25) search over Markdown, PDF and JSON	free
