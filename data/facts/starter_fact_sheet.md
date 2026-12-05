@@ -101,7 +101,7 @@ Source: US Environmental Protection Agency
 URL: https://www.epa.gov/greenvehicles/greenhouse-gas-emissions-typical-passenger-vehicle
 Confidence: official (US context).
 
-## WS-01 · UAE ban on single-use plastic products
+## WS-01 · UAE ban on single-use plastic products (Cabinet Resolution 380/2022)
 UAE Cabinet Resolution No. 380 of 2022: single-use plastic bags banned from 1 January 2024 and all single-use bags
 from 1 June 2024. From 1 January 2026 the import, manufacture and trade of further single-use plastic products is
 banned nationwide, including beverage cups and lids, cutlery (spoons, forks, knives, chopsticks), plates, straws,

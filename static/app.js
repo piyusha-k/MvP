@@ -53,9 +53,32 @@ function addMessage(role, text, opts = {}) {
   const body = el.querySelector(".body");
   if (opts.typing) body.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
   else body.textContent = text;
+  if (opts.sources) renderSources(el, opts.sources);
   $("messages").appendChild(el);
   $("messages").scrollTop = $("messages").scrollHeight;
   return el;
+}
+
+// The evidence behind a reply, shown under it (never spoken): "Sources: A · B · 3 tools used".
+const SOURCES_SHOWN = 3;
+function renderSources(el, src) {
+  const items = src?.items || [];
+  const n = src?.tools_used || 0;
+  el.querySelector(".sources")?.remove();
+  if (!items.length && !n) return;
+  const chip = (i) => {
+    const tip = i.kind === "fact" ? `Fact sheet ${i.id}${i.publisher ? " · " + i.publisher : ""}` : i.url;
+    const label = `<span class="src ${esc(i.kind)}" title="${esc(tip)}">${esc(i.label)}</span>`;
+    return i.url ? `<a href="${esc(i.url)}" target="_blank" rel="noopener">${label}</a>` : label;
+  };
+  const parts = items.slice(0, SOURCES_SHOWN).map(chip);
+  const more = items.length - SOURCES_SHOWN;
+  if (more > 0) parts.push(`<span class="more" title="${esc(items.slice(SOURCES_SHOWN).map((i) => i.label).join("\n"))}">+${more} more</span>`);
+  if (n) parts.push(`<span class="count">${n} tool${n === 1 ? "" : "s"} used</span>`);
+  const line = document.createElement("div");
+  line.className = "sources";
+  line.innerHTML = (items.length ? "<b>Sources:</b> " : "<b>No sources cited</b> · ") + parts.join(" · ");
+  el.appendChild(line);
 }
 
 // ------------------------------------------------------------ text-to-speech
@@ -297,6 +320,7 @@ function handleEvent(ev, ctx) {
       showError(ctx, ev.message, ev.detail);
       break;
     case "turn_end":
+      if (ctx.text && ev.sources) renderSources(ctx.bubble, ev.sources);
       if (ev.usage) $("usage").textContent = `${ev.seconds}s · ${ev.usage.api_calls} calls`;
       break;
   }
@@ -768,7 +792,7 @@ function wire() {
     $("messages").innerHTML = "";
     $("activity").innerHTML = "";
     $("startOverlay").classList.add("hidden");
-    for (const t of d.transcript || []) addMessage(t.role, t.text);
+    for (const t of d.transcript || []) addMessage(t.role, t.text, { sources: t.sources });
     renderDashboard(d);
     flashScorecard();
   };
@@ -794,7 +818,7 @@ async function restore() {
   const resp = await fetch(`/api/state?session_id=${encodeURIComponent(app.sessionId)}`);
   if (!resp.ok) { app.sessionId = null; localStorage.removeItem("gv_session"); return; }
   const d = await resp.json();
-  for (const t of d.transcript || []) addMessage(t.role, t.text);
+  for (const t of d.transcript || []) addMessage(t.role, t.text, { sources: t.sources });
   renderDashboard(d);
   if ((d.transcript || []).length) $("startOverlay").classList.add("hidden");
 }

@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from .tools.business_model import SOURCE_KINDS, BusinessModel
 from .tools.facts import FactStore
+from .tools.sources import turn_sources
 
 
 def _norm_url(url: str) -> str:
@@ -31,7 +32,7 @@ class Session:
         self.facts_used: set[str] = set()
         self.calculations: list[dict[str, Any]] = []
         self.activity: list[dict[str, Any]] = []  # tool calls shown on screen
-        self.transcript: list[dict[str, str]] = []
+        self.transcript: list[dict[str, Any]] = []
         self.usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "api_calls": 0}
         self.created = time.time()
         # turn control
@@ -70,6 +71,10 @@ class Session:
                     f"'{url}' was not retrieved"
                 )
         return True, kind, ""
+
+    def reply_sources(self, entries: list[dict[str, Any]]) -> dict[str, Any]:
+        """The 'Sources' line for one reply, from that turn's tool results."""
+        return turn_sources(entries, self.facts, lambda u: _norm_url(u) in self.seen_urls)
 
     # ------------------------------------------------------------- dashboard
     def dashboard(self) -> dict[str, Any]:

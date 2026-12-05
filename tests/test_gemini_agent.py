@@ -86,6 +86,10 @@ def test_tool_round_trip_and_history():
     assert any(p.thought_signature == b"sig" for p in s.messages[1].parts)
     assert [p.function_response.id for p in s.messages[2].parts] == ["id_update_plan", "id_lookup_facts"]
     assert events[-1]["text"].startswith("Revenue is about")
+    # the Sources line: the cited fact first, all three tool calls counted, stored with the reply
+    src = events[-1]["sources"]
+    assert src["tools_used"] == 3 and src["items"][0]["id"] == "EN-04"
+    assert s.transcript[-1]["sources"] == src
     cfg = agent.client.aio.models.calls[0]["config"]
     assert cfg.automatic_function_calling.disable is True
     assert cfg.thinking_config.include_thoughts is True and cfg.thinking_config.thinking_level.value == "LOW"

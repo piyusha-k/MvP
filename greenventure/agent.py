@@ -112,6 +112,7 @@ class GreenVentureAgent:
     # --------------------------------------------------------------------- turn
     async def run_turn(self, session: Session, user_text: str) -> AsyncIterator[dict[str, Any]]:
         started = time.time()
+        turn_tools: list[dict[str, Any]] = []  # this turn's tool results, for the Sources line
         session.interrupt.clear()
         session.messages.append({"role": "user", "content": user_text})
         session.transcript.append({"role": "user", "text": user_text})
@@ -259,6 +260,7 @@ class GreenVentureAgent:
                          "result": result}
                 session.activity.append({k: entry[k] for k in ("name", "ok", "summary")})
                 session.log({"event": "tool", **entry})
+                turn_tools.append(entry)
                 yield {"type": "tool_result", **entry}
                 if b.name in STATEFUL_TOOLS and not is_error:
                     state_changed = True
@@ -281,12 +283,14 @@ class GreenVentureAgent:
             yield {"type": "text", "delta": msg}
 
         text = "".join(spoken).strip()
+        sources = session.reply_sources(turn_tools)
         if text:
-            session.transcript.append({"role": "assistant", "text": text})
+            session.transcript.append({"role": "assistant", "text": text, "sources": sources})
         session.log({"event": "assistant", "text": text, "seconds": round(time.time() - started, 1)})
         yield {"type": "state", "state": session.dashboard()}
         yield {"type": "turn_end", "text": text, "seconds": round(time.time() - started, 1),
-               "usage": session.usage, "disabled_features": sorted(self.disabled)}
+               "usage": session.usage, "disabled_features": sorted(self.disabled),
+               "sources": sources}
 
     # ------------------------------------------------------------------ helpers
     def _error(self, kind: str, exc: Exception, session: Session) -> dict[str, Any]:

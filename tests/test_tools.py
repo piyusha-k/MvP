@@ -204,3 +204,48 @@ def test_web_search_failure_is_reported_not_raised(monkeypatch):
     monkeypatch.setattr(tools_mod, "web_search", boom)
     result, is_error = asyncio.run(run_tool("web_search", {"query": "x"}, session()))
     assert is_error and "Do not guess" in result["what_to_do"]
+
+
+# --------------------------------------------------------------- sources line
+def _entry(name, args, result, ok=True):
+    return {"name": name, "ok": ok, "input": args, "result": result}
+
+
+def test_reply_sources_order_dedupe_and_count():
+    s = session()
+    s.remember_url("https://www.dm.gov.ae/plastics")
+    entries = [
+        _entry("update_plan", {"steps": []}, {"ok": True}),
+        _entry("lookup_facts", {"query": "plastic ban"}, {"results": [{"id": "WS-01"}, {"id": "WS-02"}]}),
+        _entry("read_webpage", {"url": "https://www.dm.gov.ae/plastics"},
+               {"url": "https://www.dm.gov.ae/plastics", "title": "Plastic ban, final phase"}),
+        _entry("update_business_model", {"inputs": [
+            {"name": "tariff", "likely": 0.38, "source": "fact:EN-01"},
+            {"name": "fee", "likely": 1, "source": "web:https://www.dm.gov.ae/plastics"},
+            {"name": "ban", "likely": 1, "source": "fact:WS-01"},
+        ]}, {"variant": "baseline"}),
+    ]
+    out = s.reply_sources(entries)
+    assert out["tools_used"] == 4
+    # cited first (EN-01, the page, WS-01), then nothing new from reading or lookup: no duplicates
+    assert [(i["kind"], i["id"] or i["publisher"]) for i in out["items"]] == [
+        ("fact", "EN-01"), ("web", "dm.gov.ae"), ("fact", "WS-01")]
+    assert out["items"][2]["label"].startswith("UAE ban on single-use plastic")
+
+
+def test_reply_sources_skip_unverified_and_failed():
+    s = session()
+    entries = [
+        _entry("update_business_model", {"inputs": [
+            {"name": "x", "likely": 1, "source": "fact:ZZ-99"},             # not in the fact sheet
+            {"name": "y", "likely": 1, "source": "web:https://made.up/x"},   # never retrieved
+        ]}, {}),
+        _entry("lookup_facts", {"query": "x"}, {"error": "boom"}, ok=False),
+        _entry("web_search", {"query": "x"}, {"results": [{"url": "https://a.example"}]}),  # snippets only
+    ]
+    out = s.reply_sources(entries)
+    assert out == {"items": [], "tools_used": 3}
+
+
+def test_reply_sources_no_tools():
+    assert session().reply_sources([]) == {"items": [], "tools_used": 0}

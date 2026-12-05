@@ -185,9 +185,15 @@ def load_demo(session: Session) -> None:
         if out.get("rejected"):
             raise RuntimeError(f"demo ratings rejected: {out['rejected']}")
     session.plan = [dict(s) for s in PLAN]
+    # the Sources line for the demo reply: what the demo model and scorecard actually cite
+    entries = [{"name": "update_business_model", "ok": True, "input": a, "result": {}} for a in (BASELINE, GREENER)]
+    entries += [{"name": "rate_sustainability", "ok": True, "input": _rating_args(v), "result": {}}
+                for v in ("baseline", "greener")]
+    sources = {**session.reply_sources(entries), "tools_used": 0}  # demo data, no tools were run
     session.transcript.append({
         "role": "assistant",
         "text": "Demo loaded: a mobile car wash in Dubai. The scorecard shows water, waste and carbon as the "
                 "hotspots, and the greener version fixes most of them. Try the what-if sliders, or add an API key "
                 "to talk to me about your own idea.",
+        "sources": sources,
     })
