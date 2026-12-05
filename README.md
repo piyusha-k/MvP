@@ -13,14 +13,30 @@ what changed and says what moved, from what to what.
 
 | Criterion | How GreenVenture does it |
 |---|---|
-| Agentic behaviour | The agent writes and updates a **plan** (shown live), chooses its own **tool calls** (6 tools), and **refines** the existing model when information changes. A change log records every recalculation. |
+| Agentic behaviour | The agent writes and updates a **plan** (shown live), chooses its own **tool calls** (7 tools), and **refines** the existing model when information changes. A change log records every recalculation. |
 | Business model | Customers, value proposition, how it makes money, capex, revenue, running costs, profit, margin and **payback** in **pessimistic / likely / optimistic** cases, plus the inputs that move profit most (sensitivity). |
 | Environmental reasoning | Impact lines for energy, water, waste, carbon and end of life, built from the same inputs; an honest verdict; a **"greener" variant** compared side by side with the baseline (cost, savings, payback, impact change). |
 | Evidence and sources | Every input carries a source: `user`, `fact:<ID>`, `web:<URL>`, `calc` or `assumption`. **Citations are verified**: unknown fact IDs and URLs the agent never retrieved are rejected by the engine. Unsourced figures are flagged amber as "assumption, to confirm". |
 | Assumptions and calculations | All arithmetic is done by a safe calculator and the model engine, never by the language model. Ranges are explicit and the agent states its key assumptions aloud before each estimate. |
 | Voice | Browser speech-to-text and text-to-speech (free, no keys); tap-to-talk, hold-Space push-to-talk, optional hands-free mode, barge-in (tap the mic or press Space while the agent is talking or working, and it stops and listens), and sentence-by-sentence streaming speech. |
 | Robustness | Tool failures come back as explained errors (the agent says so instead of guessing); malformed tool input is never run; API features the account doesn't support are switched off automatically and the request is retried; interrupts never corrupt the conversation; transcription errors are checked with the entrepreneur. |
-| Code and reproducibility | About 2,300 lines of plain Python and one HTML page with plain JavaScript; 33 automated tests (no API key needed); `--check` self-test. |
+| Code and reproducibility | About 2,700 lines of plain Python and two HTML pages with plain JavaScript; 48 automated tests (no API key needed); `--check` self-test. |
+
+## What makes it different
+
+- **Sustainability Scorecard (live chart).** A dedicated panel, outside the chat, scores the business 0 to 100 on
+  energy, water, waste, carbon, materials, end of life and biodiversity, on a fixed rubric (50 = typical for the
+  sector). Bars are coloured by status (with icons, never colour alone), and a "Where it is not sustainable" list
+  names each hotspot with its reason and fix. The greener variant shows the baseline as a tick on every bar.
+  Every rating must cite impact lines or sources; the engine rejects unsupported ratings.
+- **Pop-out scorecard.** "Pop out" opens the chart in its own window that updates live, so it can sit on a second
+  screen or projector while the entrepreneur talks.
+- **What-if sandbox.** The decision-maker drags any input (price, volume, wages...) and sees profit, payback,
+  investment and impacts recalculated instantly by the same engine, with no AI call and no change to the model.
+  "Ask the advisor to apply these" turns the experiment into a real, logged change.
+- **Demo mode.** "Demo" loads a sample business (a mobile car wash in Dubai) through the real engine, so the
+  dashboard can be explored without an API key.
+- **Dark mode.** Follows the system setting, or toggle it in the top bar (remembered, shared with the pop-out).
 
 ## Quick start (about 5 minutes)
 
@@ -68,7 +84,7 @@ alongside the starter sheet; the agent searches it first and cites entries by ID
 ```
 
 1. **Listen.** The browser transcribes speech and sends the text to `/api/chat`.
-2. **Think and act.** `agent.py` streams a Claude request with the system prompt (`prompts.py`) and six tools.
+2. **Think and act.** `agent.py` streams a Claude request with the system prompt (`prompts.py`) and seven tools.
    Claude decides what to do: update its plan, ask questions, look up facts, search, calculate, or update the
    business model. Tools run locally; results go back to Claude; the loop repeats until it has an answer.
 3. **Show and speak.** Every event (tool start, result, progress note, text) streams to the browser over SSE:

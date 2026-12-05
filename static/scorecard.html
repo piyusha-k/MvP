@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sustainability Scorecard - GreenVenture</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <script src="/static/scorecard.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="popout">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🌿</span>
+      <div>
+        <h1>Sustainability Scorecard</h1>
+        <p id="popIdea">Live from your GreenVenture session</p>
+      </div>
+    </div>
+    <div class="controls">
+      <span id="liveDot" class="live-dot" title="Updates live while the advisor works">● live</span>
+      <button id="themeBtn" class="ghost" title="Switch light / dark">◐ Theme</button>
+    </div>
+  </header>
+  <main class="popout-main">
+    <section class="panel">
+      <div class="model-head">
+        <h2>How sustainable is it?</h2>
+        <div id="popVariants" class="variant-tabs"></div>
+      </div>
+      <div id="popCard" class="scorecard"></div>
+    </section>
+  </main>
+  <script>
+    "use strict";
+    const state = { dashboard: null, variant: null, count: 0 };
+    function draw() {
+      const m = state.dashboard?.model;
+      if (!m) { SC.render(document.getElementById("popCard"), null, "baseline"); return; }
+      const names = Object.keys(m.variants || {});
+      if (names.length > state.count) state.variant = names[names.length - 1];
+      state.count = names.length;
+      if (!state.variant || !m.variants[state.variant]) state.variant = names[0] || "baseline";
+      document.getElementById("popVariants").innerHTML = names.length > 1 ? names.map((n) =>
+        `<button data-variant="${SC.esc(n)}" class="${n === state.variant ? "active" : ""}">${SC.esc(n)}</button>`).join("") : "";
+      document.getElementById("popIdea").textContent = m.profile?.idea || "Live from your GreenVenture session";
+      SC.render(document.getElementById("popCard"), m, state.variant);
+    }
+    document.getElementById("popVariants").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-variant]");
+      if (b) { state.variant = b.dataset.variant; draw(); }
+    });
+    document.getElementById("themeBtn").addEventListener("click", SC.toggleTheme);
+
+    // live updates from the main window; fall back to the server if it is closed
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("greenventure") : null;
+    if (channel) {
+      channel.onmessage = (e) => {
+        if (e.data?.type === "dashboard") { state.dashboard = e.data.dashboard; draw(); }
+        if (e.data?.type === "variant" && state.dashboard?.model?.variants?.[e.data.variant]) { state.variant = e.data.variant; draw(); }
+      };
+      channel.postMessage({ type: "hello" });
+    }
+    async function poll() {
+      const id = localStorage.getItem("gv_session");
+      if (!id) return;
+      try {
+        const r = await fetch(`/api/state?session_id=${encodeURIComponent(id)}`);
+        if (r.ok) {
+          const d = await r.json();
+          if (JSON.stringify(d.model) !== JSON.stringify(state.dashboard?.model)) { state.dashboard = d; draw(); }
+          document.getElementById("liveDot").classList.remove("off");
+        }
+      } catch (_) { document.getElementById("liveDot").classList.add("off"); }
+    }
+    draw();
+    poll();
+    setInterval(poll, 4000);
+  </script>
+</body>
+</html>

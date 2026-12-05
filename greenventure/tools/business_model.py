@@ -28,6 +28,21 @@ CASES = ("pessimistic", "likely", "optimistic")
 LINE_KINDS = ("capex", "revenue", "opex", "impact", "metric")
 IMPACT_CATEGORIES = ("energy", "water", "waste", "carbon", "end_of_life", "materials", "other")
 SOURCE_KINDS = ("user", "fact", "web", "calc", "assumption")
+
+# Sustainability scorecard: fixed dimensions and a fixed rubric, so every rating means the same thing.
+SUSTAINABILITY_DIMENSIONS = ("energy", "water", "waste", "carbon", "materials", "end_of_life", "biodiversity")
+# (lowest score in the band, status, label) - checked top-down
+SUSTAINABILITY_BANDS = (
+    (75, "good", "Sustainable"),
+    (50, "warning", "Needs work"),
+    (25, "serious", "Concern"),
+    (0, "critical", "Not sustainable"),
+)
+SUSTAINABILITY_RUBRIC = (
+    "Score 0-100 against a typical comparable business in the same region: 50 = typical practice; "
+    "75+ = clearly better than typical (best practice, measurable reductions); 100 = restorative / net positive; "
+    "25-49 = worse than typical; below 25 = severe or irreversible harm. Rate what the numbers show, not intentions."
+)
 _IDENT = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 
 # validate_source(source) -> (ok, kind, message)
@@ -68,6 +83,32 @@ class Variant:
     inputs: dict[str, Input] = field(default_factory=dict)
     lines: dict[str, Line] = field(default_factory=dict)
     results: dict[str, Any] = field(default_factory=dict)
+    sustainability: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def sustainability_band(score: float) -> tuple[str, str]:
+    for low, status, label in SUSTAINABILITY_BANDS:
+        if score >= low:
+            return status, label
+    return SUSTAINABILITY_BANDS[-1][1], SUSTAINABILITY_BANDS[-1][2]
+
+
+def scorecard(variant: Variant) -> dict[str, Any]:
+    """Summarise a variant's sustainability ratings: overall score, status and hotspots (worst first)."""
+    rated = [dict(r) for d in SUSTAINABILITY_DIMENSIONS if (r := variant.sustainability.get(d))]
+    if not rated:
+        return {"dimensions": [], "overall": None, "hotspots": []}
+    overall = tidy(sum(r["score"] for r in rated) / len(rated))
+    status, label = sustainability_band(overall)
+    hotspots = sorted((r for r in rated if r["score"] < 50), key=lambda r: r["score"])
+    return {
+        "dimensions": rated,
+        "overall": overall,
+        "overall_status": status,
+        "overall_label": label,
+        "hotspots": [{"dimension": r["dimension"], "score": r["score"], "label": r["label"]} for r in hotspots],
+        "unrated": [d for d in SUSTAINABILITY_DIMENSIONS if d not in variant.sustainability],
+    }
 
 
 def _num(value: Any, what: str) -> float:
@@ -125,6 +166,7 @@ class BusinessModel:
                 variant.name = variant_name
                 variant.based_on = copy_from
                 variant.results = {}
+                variant.sustainability = {}  # a new variant must be rated on its own numbers
             else:
                 variant = Variant(name=variant_name)
             self.variants[variant_name] = variant
@@ -226,6 +268,101 @@ class BusinessModel:
         if variant_name != "baseline" and "baseline" in self.variants and self.variants["baseline"].results:
             out["comparison_to_baseline"] = compare(self.variants["baseline"].results, results)
         return out
+
+    # ------------------------------------------------------ sustainability
+    def rate_sustainability(self, args: dict[str, Any], validate_source: SourceValidator) -> dict[str, Any]:
+        """Apply one `rate_sustainability` tool call: score dimensions of a variant against the fixed rubric."""
+        variant_name = str(args.get("variant") or "baseline").strip().lower().replace(" ", "_")
+        variant = self.variants.get(variant_name)
+        if variant is None:
+            raise ValueError(f"variant '{variant_name}' does not exist yet - build it with update_business_model first; "
+                             f"existing: {list(self.variants)}")
+        impact_ids = {l.id for l in variant.lines.values() if l.kind == "impact"}
+        applied: list[str] = []
+        rejected: list[dict[str, str]] = []
+        changes: list[dict[str, Any]] = []
+        for raw in args.get("ratings") or []:
+            dim = str(raw.get("dimension", "")).strip().lower() if isinstance(raw, dict) else ""
+            try:
+                if dim not in SUSTAINABILITY_DIMENSIONS:
+                    raise ValueError(f"dimension must be one of {SUSTAINABILITY_DIMENSIONS}")
+                score = _num(raw.get("score"), f"{dim}.score")
+                if not 0 <= score <= 100:
+                    raise ValueError("score must be between 0 and 100")
+                rationale = str(raw.get("rationale") or "").strip()
+                if len(rationale) < 15:
+                    raise ValueError("rationale is required: say which numbers justify the score")
+                evidence = [str(e).strip() for e in (raw.get("evidence") or []) if str(e).strip()]
+                if not evidence:
+                    raise ValueError("evidence is required: impact line ids of this variant and/or sources")
+                for e in evidence:
+                    if e in impact_ids:
+                        continue
+                    if e in variant.lines:
+                        continue
+                    ok, _, message = validate_source(e)
+                    if not ok:
+                        raise ValueError(f"evidence '{e}' is neither a line id of variant '{variant_name}' nor a valid "
+                                         f"source ({message})")
+            except ValueError as exc:
+                rejected.append({"item": dim or "?", "reason": str(exc)})
+                continue
+            status, label = sustainability_band(score)
+            old = variant.sustainability.get(dim)
+            variant.sustainability[dim] = {
+                "dimension": dim,
+                "score": tidy(score),
+                "status": status,
+                "label": label,
+                "rationale": rationale,
+                "evidence": evidence,
+                "improvement": str(raw.get("improvement") or "").strip(),
+            }
+            if old is None or old["score"] != tidy(score):
+                changes.append({"dimension": dim, "before": old["score"] if old else None, "after": tidy(score)})
+            applied.append(dim)
+        if changes:
+            self.revision += 1
+            self.history.append({
+                "revision": self.revision,
+                "variant": variant_name,
+                "reason": str(args.get("reason") or "sustainability rating"),
+                "changes": [f"rated {c['dimension']}: {c['before'] if c['before'] is not None else '-'} -> {c['after']}"
+                            for c in changes],
+                "metric_deltas": [{"metric": f"sustainability_{c['dimension']}", "before": c["before"], "after": c["after"]}
+                                  for c in changes],
+                "created": False,
+            })
+        out: dict[str, Any] = {"variant": variant_name, "applied": applied, "scorecard": scorecard(variant)}
+        if rejected:
+            out["rejected"] = rejected
+        if variant_name != "baseline" and "baseline" in self.variants:
+            base = {d: r["score"] for d, r in self.variants["baseline"].sustainability.items()}
+            out["vs_baseline"] = [
+                {"dimension": d, "baseline": base.get(d), "variant": r["score"]}
+                for d, r in variant.sustainability.items()
+            ]
+        return out
+
+    # ------------------------------------------------------------- what-if
+    def what_if(self, variant_name: str, overrides: dict[str, float]) -> dict[str, Any]:
+        """Likely-case results with some inputs overridden. Does not change the model."""
+        variant = self.variants.get(variant_name)
+        if variant is None:
+            raise ValueError(f"unknown variant '{variant_name}'")
+        clean: dict[str, float] = {}
+        for k, v in (overrides or {}).items():
+            if k not in variant.inputs:
+                raise ValueError(f"unknown input '{k}'")
+            clean[k] = _num(v, k)
+        values, errors = _evaluate_lines(variant, "likely", clean)
+        summary = _summarise(variant, values)
+        impacts = [
+            {"id": l.id, "label": l.label, "category": l.category, "unit": l.unit, "likely": summary["lines"].get(l.id)}
+            for l in variant.lines.values() if l.kind == "impact"
+        ]
+        return {"variant": variant_name, "financials": {k: v for k, v in summary.items() if k != "lines"},
+                "impacts": impacts, "errors": errors}
 
     # ------------------------------------------------------------- parsing
     @staticmethod
@@ -341,6 +478,7 @@ class BusinessModel:
                     "inputs": [asdict(i) for i in v.inputs.values()],
                     "lines": [asdict(l) for l in v.lines.values()],
                     "results": v.results,
+                    "sustainability": scorecard(v),
                 }
                 for name, v in self.variants.items()
             },

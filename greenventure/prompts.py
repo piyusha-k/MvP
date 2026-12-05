@@ -32,10 +32,12 @@ The tool computes pessimistic, likely and optimistic profit, margin and payback,
 matter most. Cover who the customers are, how the business makes money and the main costs (fill in the profile).
 5. Check the impact on nature. Add impact lines for energy, water, waste, carbon and end of life, built from the \
 same inputs (for example yearly kWh times a grid emission factor). Record your honest verdict in \
-profile.environmental_verdict.
+profile.environmental_verdict. Then call rate_sustainability so the entrepreneur sees a scorecard chart of where \
+the business is and is not sustainable, and name the worst one or two dimensions out loud.
 6. Fix the harm. Create a variant called "greener" with copy_from "baseline" and change only what differs. \
 Suggest concrete changes that protect nature while keeping the business profitable, and use the comparison to \
-say what each change costs, what it saves, and how it moves profit and payback.
+say what each change costs, what it saves, and how it moves profit and payback. Rate the greener variant \
+with rate_sustainability too, so the chart shows the improvement against the baseline.
 7. Refine. When the entrepreneur changes anything - budget, location, prices, volumes, a new rule or constraint - \
 update only the affected inputs or lines in the existing model (with a reason), let it recalculate, and tell them \
 what changed, from what to what. Never start over unless they ask you to.

@@ -287,6 +287,7 @@ function handleEvent(ev, ctx) {
       el.querySelector(".summary").textContent = ev.summary || "";
       el.querySelector(".output").textContent = JSON.stringify(ev.result, null, 2);
       if (ev.name === "update_business_model" && ev.ok) markFresh(ev.result);
+      if (ev.name === "rate_sustainability" && ev.ok) flashScorecard();
       break;
     }
     case "state":
@@ -340,7 +341,7 @@ function markFresh(result) {
 }
 
 // --------------------------------------------------------------- dashboard
-const CAT_ICON = { energy: "⚡", water: "💧", waste: "🗑️", carbon: "🌫️", end_of_life: "♻️", materials: "🧱", other: "🌍" };
+const CAT_ICON = { energy: "⚡", water: "💧", waste: "🗑️", carbon: "🏭", end_of_life: "♻️", materials: "🧱", other: "🌍" };
 const CASES = ["pessimistic", "likely", "optimistic"];
 
 function renderDashboard(d) {
@@ -363,6 +364,124 @@ function renderDashboard(d) {
   renderNature(v, m);
   renderEvidence(v, d);
   renderChanges(m.history || []);
+  SC.render($("scorecard"), m, app.variant);
+  renderWhatIf(v, m);
+  broadcast({ type: "dashboard", dashboard: { model: m } });
+  broadcast({ type: "variant", variant: app.variant });
+}
+
+// ------------------------------------------------- scorecard + pop-out sync
+const channel = "BroadcastChannel" in window ? new BroadcastChannel("greenventure") : null;
+function broadcast(msg) { try { channel && channel.postMessage(msg); } catch (_) { /* ignore */ } }
+if (channel) channel.onmessage = (e) => {
+  if (e.data?.type === "hello" && app.dashboard) {
+    broadcast({ type: "dashboard", dashboard: { model: app.dashboard.model } });
+    broadcast({ type: "variant", variant: app.variant });
+  }
+};
+function flashScorecard() {
+  const el = document.querySelector(".panel.sustain");
+  el.classList.remove("flash");
+  void el.offsetWidth; // restart the animation
+  el.classList.add("flash");
+}
+
+// -------------------------------------------------------- what-if sandbox
+const wi = { key: "", overrides: {}, timer: null, seq: 0 };
+
+function sliderRange(i) {
+  let lo = Math.min(i.pessimistic, i.optimistic, i.likely), hi = Math.max(i.pessimistic, i.optimistic, i.likely);
+  if (hi === lo) { lo = i.likely * 0.5; hi = i.likely * 1.5; if (lo > hi) [lo, hi] = [hi, lo]; }
+  else { const pad = (hi - lo) * 0.5; lo -= pad; hi += pad; }
+  if (Math.min(i.pessimistic, i.optimistic, i.likely) >= 0) lo = Math.max(0, lo);
+  const step = (hi - lo) / 200;
+  return { lo, hi, step };
+}
+
+function renderWhatIf(v, m) {
+  const el = $("tab-whatif");
+  const inputs = (v?.inputs || []).filter((i) => isNum(i.likely) && !(i.likely === 0 && i.pessimistic === 0 && i.optimistic === 0));
+  if (!v?.results?.financials || !inputs.length) {
+    wi.key = "";
+    el.innerHTML = '<p class="empty-note">Once the model has numbers, drag any input here and watch profit, payback and impacts change instantly. Nothing is saved until you ask the advisor.</p>';
+    return;
+  }
+  const key = `${app.sessionId}|${v.name}|${m.revision}`;
+  if (key === wi.key) return; // keep slider positions while the model is unchanged
+  wi.key = key;
+  wi.overrides = {};
+  const drivers = (v.results.top_drivers || []).map((d) => d.input);
+  const ordered = [...inputs].sort((a, b) => {
+    const da = drivers.indexOf(a.name), db = drivers.indexOf(b.name);
+    return (da < 0 ? 99 : da) - (db < 0 ? 99 : db);
+  });
+  el.innerHTML = `<div class="wi-intro">A sandbox for the decision-maker: drag the levers to test ideas. Results are recalculated by the
+      same engine; <b>the model is not changed</b> until you ask the advisor.</div>
+    <div id="wiResults" class="wi-results"></div>
+    ${ordered.map((i) => {
+      const r = sliderRange(i);
+      return `<div class="wi-row" data-name="${esc(i.name)}"><label for="wi-${esc(i.name)}">${esc(i.label)}${drivers.includes(i.name) ? '<span class="wi-driver">moves profit</span>' : ""}
+          <span class="note">model: ${num(i.likely, 4)} ${esc(i.unit)}</span></label>
+        <input type="range" id="wi-${esc(i.name)}" min="${r.lo}" max="${r.hi}" step="${r.step}" value="${i.likely}" data-likely="${i.likely}">
+        <span class="wi-val">${num(i.likely, 4)} <span class="note">${esc(i.unit)}</span></span></div>`;
+    }).join("")}
+    <div class="wi-actions"><button id="wiReset" class="ghost small">Reset all</button>
+      <button id="wiApply" class="ghost small" title="Ask the advisor to make these changes in the real model">Ask the advisor to apply these</button></div>`;
+  el.querySelectorAll("input[type=range]").forEach((inp) => inp.addEventListener("input", () => {
+    const row = inp.closest(".wi-row"), name = row.dataset.name, val = parseFloat(inp.value), base = parseFloat(inp.dataset.likely);
+    const tol = (parseFloat(inp.step) || 0) / 2;
+    if (Math.abs(val - base) <= tol) { delete wi.overrides[name]; row.classList.remove("changed"); inp.value = base; }
+    else { wi.overrides[name] = val; row.classList.add("changed"); }
+    row.querySelector(".wi-val").innerHTML = `${num(wi.overrides[name] ?? base, 4)} <span class="note">${esc(v.inputs.find((x) => x.name === name)?.unit || "")}</span>`;
+    clearTimeout(wi.timer);
+    wi.timer = setTimeout(() => runWhatIf(v, m), 90);
+  }));
+  $("wiReset").addEventListener("click", () => { wi.key = ""; renderWhatIf(v, m); });
+  $("wiApply").addEventListener("click", () => {
+    const changes = Object.entries(wi.overrides);
+    if (!changes.length) return;
+    const labels = Object.fromEntries(v.inputs.map((i) => [i.name, i]));
+    sendMessage(`Please update the ${v.name} model: ` + changes.map(([k, x]) => `set ${labels[k].label} to ${num(x, 4)} ${labels[k].unit}`).join("; ") + ".");
+  });
+  showWhatIf(v, null);
+}
+
+async function runWhatIf(v, m) {
+  const seq = ++wi.seq;
+  if (!Object.keys(wi.overrides).length) { showWhatIf(v, null); return; }
+  try {
+    const r = await fetch("/api/whatif", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: app.sessionId, variant: v.name, overrides: wi.overrides }) });
+    if (!r.ok) throw new Error(await r.text());
+    const out = await r.json();
+    if (seq === wi.seq) showWhatIf(v, out);
+  } catch (err) {
+    $("wiResults").innerHTML = `<div class="warn">What-if failed: ${esc(String(err).slice(0, 160))}</div>`;
+  }
+}
+
+function showWhatIf(v, out) {
+  const cur = app.dashboard?.model?.profile?.currency || "AED";
+  const f0 = v.results.financials.likely, f = out ? out.financials : f0;
+  const tile = (label, now, was, fmt, better) => {
+    let delta = "";
+    if (out && isNum(now) && isNum(was) && Math.abs(now - was) > 1e-9) {
+      const good = better === "higher" ? now > was : now < was;
+      delta = `<div class="delta ${good ? "up" : "down"}">${now > was ? "▲" : "▼"} from ${fmt(was)}</div>`;
+    } else if (out && now !== was && !(isNum(now) && isNum(was))) {
+      delta = `<div class="delta down">was ${fmt(was)}</div>`;
+    }
+    return `<div class="kpi"><div class="label">${esc(label)}</div><div class="value">${fmt(now)}</div>${delta}</div>`;
+  };
+  let html = tile("Profit per year", f.annual_profit, f0.annual_profit, (x) => compact(x, cur), "higher") +
+    tile("Payback", f.payback_years, f0.payback_years, years, "lower") +
+    tile("Investment", f.capex, f0.capex, (x) => compact(x, cur), "lower");
+  const impacts0 = v.results.impacts || [];
+  for (const i0 of impacts0.slice(0, 3)) {
+    const i1 = out ? out.impacts.find((x) => x.id === i0.id) : i0;
+    html += tile(`${i0.label} (${i0.unit})`, i1?.likely, i0.likely, (x) => num(x), "lower");
+  }
+  $("wiResults").innerHTML = html;
 }
 
 function renderPlan(plan) {
@@ -522,6 +641,14 @@ function renderChanges(history) {
 }
 
 // -------------------------------------------------------------- plan export
+function scorecardMarkdown(v) {
+  const card = v.sustainability;
+  if (!card?.dimensions?.length) return "";
+  let md = `### Sustainability scorecard: ${Math.round(card.overall)}/100 (${card.overall_label})\n\n| Dimension | Score | Status | Why | Fix |\n|---|---:|---|---|---|\n`;
+  for (const r of card.dimensions) md += `| ${SC.dimName(r.dimension)} | ${Math.round(r.score)} | ${r.label} | ${r.rationale} | ${r.improvement || ""} |\n`;
+  return md + "\n";
+}
+
 function planMarkdown() {
   const d = app.dashboard;
   if (!d) return "# GreenVenture plan\n\n(no model yet)\n";
@@ -545,6 +672,7 @@ function planMarkdown() {
       for (const i of v.results.impacts) md += `| ${i.label} | ${num(i.pessimistic)} | ${num(i.likely)} | ${num(i.optimistic)} | ${i.unit} |\n`;
       md += "\n";
     }
+    md += scorecardMarkdown(v);
     md += `### Inputs and sources\n\n| Input | Likely | Range | Unit | Source | Note |\n|---|---:|---|---|---|---|\n`;
     for (const i of v.inputs) md += `| ${i.label} | ${num(i.likely, 4)} | ${num(i.pessimistic, 4)} to ${num(i.optimistic, 4)} | ${i.unit} | ${i.source} | ${i.note || ""} |\n`;
     md += "\n";
@@ -619,6 +747,33 @@ function wire() {
     addMessage("assistant", GREETING);
     speak(GREETING);
   });
+  const themeLabel = () => { $("themeBtn").textContent = SC.isDark() ? "◑ Light" : "◐ Dark"; };
+  themeLabel();
+  $("themeBtn").addEventListener("click", () => { SC.toggleTheme(); themeLabel(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeLabel);
+  window.addEventListener("storage", (e) => { if (e.key === "gv_theme") themeLabel(); });
+  $("popoutBtn").addEventListener("click", () => {
+    const w = window.open("/static/scorecard.html", "gvScorecard", "width=820,height=920");
+    if (!w) alert("The browser blocked the pop-out window - allow pop-ups for this site.");
+  });
+  const loadDemo = async () => {
+    ttsStop();
+    if (stt.listening) stopListening(false);
+    const r = await fetch("/api/demo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: app.sessionId }) });
+    if (!r.ok) { addMessage("error", "Could not load the demo."); return; }
+    const d = await r.json();
+    app.sessionId = d.session_id;
+    localStorage.setItem("gv_session", d.session_id);
+    Object.assign(app, { variant: "baseline", variantCount: Object.keys(d.model.variants).length });
+    $("messages").innerHTML = "";
+    $("activity").innerHTML = "";
+    $("startOverlay").classList.add("hidden");
+    for (const t of d.transcript || []) addMessage(t.role, t.text);
+    renderDashboard(d);
+    flashScorecard();
+  };
+  $("demoBtn").addEventListener("click", loadDemo);
+  $("overlayDemoBtn").addEventListener("click", loadDemo);
   $("startBtn").addEventListener("click", () => {
     $("startOverlay").classList.add("hidden");
     if (!$("messages").querySelector(".msg.user, .msg.assistant")) { addMessage("assistant", GREETING); speak(GREETING); }
@@ -633,7 +788,7 @@ function wire() {
 async function restore() {
   try {
     const h = await (await fetch("/api/health")).json();
-    if (!h.credentials_found) addMessage("error", "No Anthropic credentials found on the server. Set ANTHROPIC_API_KEY in .env (see README), then restart.");
+    if (!h.credentials_found) addMessage("error", "No Anthropic credentials found on the server. Set ANTHROPIC_API_KEY in .env (see README), then restart. Meanwhile, press Demo to explore a sample business.");
   } catch (_) { /* server down: the first message will say so */ }
   if (!app.sessionId) return;
   const resp = await fetch(`/api/state?session_id=${encodeURIComponent(app.sessionId)}`);

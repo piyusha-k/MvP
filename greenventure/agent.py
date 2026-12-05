@@ -29,7 +29,7 @@ from .tools import run_tool, summarise, tool_definitions
 from .tools.facts import FactStore
 
 READ_ONLY_TOOLS = {"lookup_facts", "web_search", "read_webpage", "calculate"}
-STATEFUL_TOOLS = {"update_plan", "update_business_model"}
+STATEFUL_TOOLS = {"update_plan", "update_business_model", "rate_sustainability"}
 OPTIONAL_FEATURES = ("fast", "notes", "fallback")
 
 FRIENDLY_ERRORS = {

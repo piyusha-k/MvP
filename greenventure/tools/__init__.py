@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from .business_model import IMPACT_CATEGORIES, LINE_KINDS
+from .business_model import IMPACT_CATEGORIES, LINE_KINDS, SUSTAINABILITY_DIMENSIONS, SUSTAINABILITY_RUBRIC
 from .calculator import CalculationError, evaluate, tidy
 from .search import ToolUnavailable, read_webpage, web_search
 
@@ -196,6 +196,42 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
 ]
 
+TOOL_SCHEMAS.append({
+    "name": "rate_sustainability",
+    "description": (
+        "Rate how sustainable one variant of the business is, per dimension, for the Sustainability Scorecard the "
+        "entrepreneur sees as a chart. Call it after the impact lines exist (for the baseline, then for the greener "
+        "variant), and again whenever a change moves an impact. " + SUSTAINABILITY_RUBRIC + " "
+        "Each rating needs a rationale that names the numbers behind it, and evidence: impact or metric line ids of "
+        "this variant and/or sources (fact:<ID>, web:<URL>, user, assumption). Rate every dimension you can justify; "
+        "a dimension that does not apply to this business (e.g. biodiversity for an office service) may be skipped. "
+        "Returns the scorecard with the overall score and hotspots (dimensions below 50) - mention the hotspots."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "variant": {"type": "string", "description": "'baseline' (default) or e.g. 'greener'"},
+            "reason": {"type": "string"},
+            "ratings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "dimension": {"type": "string", "enum": list(SUSTAINABILITY_DIMENSIONS)},
+                        "score": {"type": "number", "description": "0-100 on the rubric"},
+                        "rationale": {"type": "string", "description": "One or two sentences citing the numbers"},
+                        "evidence": {"type": "array", "items": {"type": "string"},
+                                     "description": "Line ids of this variant and/or sources"},
+                        "improvement": {"type": "string", "description": "The single change that would raise it most"},
+                    },
+                    "required": ["dimension", "score", "rationale", "evidence"],
+                },
+            },
+        },
+        "required": ["ratings"],
+    },
+})
+
 TOOL_NAMES = {t["name"] for t in TOOL_SCHEMAS}
 
 
@@ -296,6 +332,10 @@ async def run_tool(name: str, args: dict[str, Any], session: "Session") -> tuple
             out = session.model.update(args, session.validate_source)
             return out, False
 
+        if name == "rate_sustainability":
+            out = session.model.rate_sustainability(args, session.validate_source)
+            return out, bool(out.get("rejected")) and not out.get("applied")
+
         return {"error": f"Unknown tool {name}"}, True
     except ToolUnavailable as exc:
         return {"error": str(exc), "what_to_do": "Tell the entrepreneur this lookup failed. Use the fact sheet, ask "
@@ -329,6 +369,14 @@ def summarise(name: str, args: dict[str, Any], result: dict[str, Any], is_error:
             parts.append(f"likely profit {cur} {lk['annual_profit']:,.0f}/yr")
         if lk.get("payback_years") is not None:
             parts.append(f"payback {lk['payback_years']} yrs")
+        if result.get("rejected"):
+            parts.append(f"{len(result['rejected'])} rejected")
+        return ", ".join(parts)
+    if name == "rate_sustainability":
+        sc = result.get("scorecard", {})
+        parts = [f"{result.get('variant')}: overall {sc.get('overall')}/100"]
+        if sc.get("hotspots"):
+            parts.append("hotspots " + ", ".join(h["dimension"] for h in sc["hotspots"]))
         if result.get("rejected"):
             parts.append(f"{len(result['rejected'])} rejected")
         return ", ".join(parts)

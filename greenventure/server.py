@@ -95,6 +95,35 @@ async def reset(req: SessionRequest) -> dict[str, Any]:
     return session.dashboard()
 
 
+class WhatIfRequest(BaseModel):
+    session_id: str
+    variant: str = "baseline"
+    overrides: dict[str, float] = {}
+
+
+@app.post("/api/whatif")
+async def what_if(req: WhatIfRequest) -> dict[str, Any]:
+    """Recalculate the likely case with some inputs changed, without touching the model (for the sliders)."""
+    session = get_session(req.session_id, create=False)
+    try:
+        return session.model.what_if(req.variant, req.overrides)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/demo")
+async def demo(req: SessionRequest) -> dict[str, Any]:
+    """Start a fresh session pre-filled with a sample business (works without an API key)."""
+    from .demo import load_demo
+
+    old = sessions.pop(req.session_id or "", None)
+    if old and old.task and not old.task.done():
+        old.interrupt.set()
+    session = get_session(None)
+    load_demo(session)
+    return session.dashboard()
+
+
 @app.post("/api/interrupt")
 async def interrupt(req: SessionRequest) -> dict[str, Any]:
     session = sessions.get(req.session_id or "")

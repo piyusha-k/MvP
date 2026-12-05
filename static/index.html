@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GreenVenture - sustainable business advisor</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <script src="/static/scorecard.js"></script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -31,6 +32,8 @@
         <option value="en-IN">English (India)</option>
         <option value="en-AU">English (Australia)</option>
       </select>
+      <button id="demoBtn" class="ghost" title="Load a sample business (works without an API key)">Demo</button>
+      <button id="themeBtn" class="ghost" title="Switch light / dark mode" aria-label="Switch light or dark mode">◐ Dark</button>
       <button id="downloadBtn" class="ghost" title="Download the business plan as Markdown">Download plan</button>
       <button id="resetBtn" class="ghost" title="Start a new conversation">New session</button>
     </div>
@@ -68,15 +71,27 @@
       <nav class="tabs" id="tabs">
         <button data-tab="money" class="active">Money</button>
         <button data-tab="nature">Nature</button>
+        <button data-tab="whatif">What-if</button>
         <button data-tab="evidence">Assumptions &amp; sources</button>
         <button data-tab="changes">Changes</button>
       </nav>
       <div class="tab-body">
         <div id="tab-money" class="tab active"></div>
         <div id="tab-nature" class="tab"></div>
+        <div id="tab-whatif" class="tab"></div>
         <div id="tab-evidence" class="tab"></div>
         <div id="tab-changes" class="tab"></div>
       </div>
+    </section>
+
+    <div class="sidecol">
+    <!-- Sustainability scorecard -->
+    <section class="panel sustain">
+      <div class="model-head">
+        <h2>Sustainability scorecard</h2>
+        <button id="popoutBtn" class="ghost small" title="Open the scorecard in its own window (e.g. on a second screen)">Pop out ↗</button>
+      </div>
+      <div id="scorecard" class="scorecard"></div>
     </section>
 
     <!-- Agent at work -->
@@ -87,6 +102,7 @@
       <div class="subhead">Tool calls &amp; notes <span id="usage" class="usage"></span></div>
       <div id="activity" class="activity"></div>
     </section>
+    </div>
   </main>
 
   <div id="startOverlay" class="overlay">
@@ -95,6 +111,7 @@
       <h2>GreenVenture</h2>
       <p>Your calm, expert advisor for businesses that make money without harming nature.</p>
       <button id="startBtn" class="primary">Start conversation</button>
+      <div><button id="overlayDemoBtn" class="linkish">or explore a demo business first</button></div>
       <p class="small-print" id="browserNote">Works best in Chrome or Edge. Allow microphone access when asked.</p>
     </div>
   </div>
