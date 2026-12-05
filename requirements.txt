@@ -1,4 +1,5 @@
 # Tested versions are pinned exactly in requirements-lock.txt (use it if a fresh install misbehaves).
+google-genai>=3.7
 anthropic>=2.17
 fastapi>=0.115
 uvicorn[standard]>=0.30

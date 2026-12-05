@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .agent import GreenVentureAgent
+from .gemini_agent import GeminiAgent, gemini_api_key
 from .config import ROOT, settings
 from .session import Session
 from .tools.facts import FactStore
@@ -26,14 +27,14 @@ app = FastAPI(title="GreenVenture")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 facts = FactStore.from_directory(settings.facts_dir)
-_agent: Optional[GreenVentureAgent] = None
+_agent: Optional[Any] = None
 sessions: dict[str, Session] = {}
 
 
-def agent() -> GreenVentureAgent:
+def agent() -> Any:
     global _agent
     if _agent is None:
-        _agent = GreenVentureAgent(facts)
+        _agent = GeminiAgent(facts) if settings.provider == "gemini" else GreenVentureAgent(facts)
     return _agent
 
 
@@ -63,16 +64,23 @@ async def index() -> FileResponse:
 
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
-    # an API key, an auth token, or an `ant auth login` profile on disk
-    has_credentials = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")) or os.path.isdir(
-        os.path.expanduser("~/.config/anthropic")
-    )
+    if settings.provider == "gemini":
+        has_credentials = bool(gemini_api_key())
+        key_name = "GEMINI_API_KEY"
+    else:
+        # an API key, an auth token, or an `ant auth login` profile on disk
+        has_credentials = bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")) or os.path.isdir(
+            os.path.expanduser("~/.config/anthropic")
+        )
+        key_name = "ANTHROPIC_API_KEY"
     a = _agent
     return {
         "ok": True,
+        "provider": settings.provider,
+        "key_name": key_name,
         "model": settings.model,
         "effort": settings.effort,
-        "fast_mode": settings.fast and not (a and "fast" in a.disabled),
+        "fast_mode": settings.provider == "anthropic" and settings.fast and not (a and "fast" in a.disabled),
         "search": settings.search,
         "fact_sheet_entries": len(facts),
         "fact_files": sorted({f.file for f in facts.facts.values()}),
@@ -185,7 +193,7 @@ def main() -> None:
     import uvicorn
 
     print(f"GreenVenture: {len(facts)} fact-sheet entries loaded from {settings.facts_dir}")
-    print(f"Model {settings.model} | effort {settings.effort} | fast mode {'on' if settings.fast else 'off'} "
+    print(f"Provider {settings.provider} | model {settings.model} | effort {settings.effort} | fast mode {'on' if settings.fast else 'off'} "
           f"| search {settings.search}")
     print(f"Open http://{settings.host}:{settings.port} in Chrome or Edge (microphone access needed).")
     uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning")

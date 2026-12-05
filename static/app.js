@@ -788,7 +788,7 @@ function wire() {
 async function restore() {
   try {
     const h = await (await fetch("/api/health")).json();
-    if (!h.credentials_found) addMessage("error", "No Anthropic credentials found on the server. Set ANTHROPIC_API_KEY in .env (see README), then restart. Meanwhile, press Demo to explore a sample business.");
+    if (!h.credentials_found) addMessage("error", `No API key found on the server. Put ${h.key_name || "GEMINI_API_KEY"}=... in the .env file (see README), then restart. Meanwhile, press Demo to explore a sample business.`);
   } catch (_) { /* server down: the first message will say so */ }
   if (!app.sessionId) return;
   const resp = await fetch(`/api/state?session_id=${encodeURIComponent(app.sessionId)}`);

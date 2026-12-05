@@ -40,8 +40,8 @@ what changed and says what moved, from what to what.
 
 ## Quick start (about 5 minutes)
 
-Requirements: Python 3.10+, **Chrome or Edge** (for speech recognition), a microphone, internet access, and an
-Anthropic account.
+Requirements: Python 3.10+, **Chrome or Edge** (for speech recognition), a microphone, internet access, and a
+Google Gemini API key (free from aistudio.google.com). Claude also works: set `GV_PROVIDER=anthropic`.
 
 ```bash
 git clone <your-repo-url> greenventure && cd greenventure
@@ -51,11 +51,11 @@ pip install -r requirements.txt
 cp .env.example .env               # Windows: copy .env.example .env
 ```
 
-Credentials: sign in once with the Anthropic CLI (`ant auth login`), **or** put an API key from
-console.anthropic.com in `.env` as `ANTHROPIC_API_KEY=...`.
+Credentials: create a key at **aistudio.google.com → Get API key** and put it in `.env` as
+`GEMINI_API_KEY=...`. (For Claude instead: `GV_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...`, or `ant auth login`.)
 
 ```bash
-python -m greenventure.cli --check   # checks fact sheet, calculator, web search and the Claude API
+python -m greenventure.cli --check   # checks fact sheet, calculator, web search and the language model API
 python -m greenventure               # starts the server
 ```
 
@@ -109,10 +109,12 @@ missing cost lines, unused inputs), and records a diff, which is what makes refi
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | – | API key (or use `ant auth login`) |
-| `GV_MODEL` | `claude-opus-5-5` | Claude model |
+| `GV_PROVIDER` | `gemini` | `gemini` (Google, `greenventure/gemini_agent.py`) or `anthropic` (Claude, `greenventure/agent.py`) |
+| `GEMINI_API_KEY` | – | Google Gemini API key (from aistudio.google.com) |
+| `ANTHROPIC_API_KEY` | – | Claude API key, only for `GV_PROVIDER=anthropic` (or use `ant auth login`) |
+| `GV_MODEL` | `gemini-3.8-flash` / `claude-opus-5-5` | Model for the chosen provider |
 | `GV_EFFORT` | `low` | Thinking effort: `low` is fastest for live voice; `medium` is more careful |
-| `GV_FAST` | `true` | Fast mode (faster output, premium price); turned off automatically if unavailable |
+| `GV_FAST` | `true` | Claude only: fast mode (faster output, premium price); turned off automatically if unavailable |
 | `GV_PROGRESS_NOTES` | `true` | Show short progress notes between tool calls |
 | `GV_REFUSAL_FALLBACK` | `true` | Server-side fallback model if a request is declined by a safety classifier |
 | `GV_SEARCH` | `free` | `free` = ddgs metasearch + Wikipedia; `anthropic` = Claude's built-in web search (paid per search) |
@@ -142,7 +144,7 @@ interrupts, malformed tool input, missing credentials, SSE streaming).
 
 | Symptom | Fix |
 |---|---|
-| "No Anthropic credentials found" | Set `ANTHROPIC_API_KEY` in `.env` (or `ant auth login`) and restart |
+| "No API key found" | Set `GEMINI_API_KEY` in `.env` (or `ANTHROPIC_API_KEY` with `GV_PROVIDER=anthropic`) and restart |
 | Mic button does nothing / "needs Chrome or Edge" | Firefox and some Safari versions have no speech recognition; use Chrome or Edge, or type |
 | "Microphone blocked" | Click the camera/mic icon in the address bar and allow the microphone for 127.0.0.1 |
 | "Speech service unreachable" | Chrome's speech recognition needs internet; check Wi-Fi or type instead |
@@ -176,7 +178,7 @@ tests/                test_tools.py, test_agent.py
 
 | Component | What | Cost |
 |---|---|---|
-| Language model | Claude Opus 5.5 (Anthropic Messages API, streaming, adaptive thinking, tool use) | pay per token |
+| Language model | Google Gemini (default `gemini-3.8-flash`; streaming, thinking, function calling) or Claude Opus 5.5 | free tier / pay per token |
 | Speech-to-text | Web Speech API `SpeechRecognition` in Chrome/Edge | free |
 | Text-to-speech | Web Speech API `speechSynthesis` (system/browser voices) | free |
 | Web evidence | `ddgs` metasearch (DuckDuckGo, Bing, Brave…) with Wikipedia API fallback; `httpx` + `pypdf` page reader | free |
