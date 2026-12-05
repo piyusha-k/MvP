@@ -18,6 +18,7 @@ optimistic  : every input at the value that is better for the business
 from __future__ import annotations
 
 import copy
+import json
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Optional
@@ -84,6 +85,7 @@ class Variant:
     lines: dict[str, Line] = field(default_factory=dict)
     results: dict[str, Any] = field(default_factory=dict)
     sustainability: dict[str, dict[str, Any]] = field(default_factory=dict)
+    red_flags: dict[str, dict[str, Any]] = field(default_factory=dict)  # raised by the agent, keyed by id
 
 
 def sustainability_band(score: float) -> tuple[str, str]:
@@ -167,6 +169,7 @@ class BusinessModel:
                 variant.based_on = copy_from
                 variant.results = {}
                 variant.sustainability = {}  # a new variant must be rated on its own numbers
+                variant.red_flags = {}  # and flagged on its own design (the greener plan may fix the problem)
             else:
                 variant = Variant(name=variant_name)
             self.variants[variant_name] = variant
@@ -422,6 +425,68 @@ class BusinessModel:
             category=category,
         )
 
+    # ------------------------------------------------------------ red flags
+    def flag_risks(self, args: dict[str, Any], validate_source: SourceValidator) -> dict[str, Any]:
+        """Apply one `flag_risk` tool call: raise or clear show-stoppers on a variant, each with its source."""
+        variant_name = str(args.get("variant") or "baseline").strip().lower().replace(" ", "_")
+        variant = self.variants.get(variant_name)
+        if variant is None:
+            raise ValueError(f"variant '{variant_name}' does not exist yet - create it with update_business_model "
+                             f"first (a profile is enough); existing: {list(self.variants)}")
+        raised: list[str] = []
+        cleared: list[str] = []
+        rejected: list[dict[str, str]] = []
+        for raw in args.get("clear") or []:
+            fid = _flag_id(str(raw))
+            if variant.red_flags.pop(fid, None):
+                cleared.append(fid)
+            else:
+                rejected.append({"item": str(raw), "reason": f"no flag '{fid}' on {variant_name}; "
+                                 f"existing: {list(variant.red_flags)}"})
+        for raw in args.get("flags") or []:
+            title = str(raw.get("title", "")).strip() if isinstance(raw, dict) else ""
+            try:
+                if not title:
+                    raise ValueError("title is required, e.g. 'Blocked by law'")
+                kind = str(raw.get("kind", "")).strip().lower()
+                if kind not in FLAG_KINDS:
+                    raise ValueError(f"kind must be one of {FLAG_KINDS}")
+                detail = str(raw.get("detail") or "").strip()
+                if len(detail) < 15:
+                    raise ValueError("detail is required: say what rule or number causes it and what it means")
+                source = str(raw.get("source") or "").strip()
+                ok, skind, problem = validate_source(source)
+                if not ok:
+                    raise ValueError(problem)
+                if kind in ("law", "safety") and skind not in ("fact", "web"):
+                    raise ValueError(f"a {kind} flag needs a fact:<ID> or web:<URL> source naming the rule")
+                severity = str(raw.get("severity") or ("blocker" if kind == "law" else "warning")).strip().lower()
+                if severity not in FLAG_SEVERITIES:
+                    raise ValueError(f"severity must be one of {FLAG_SEVERITIES}")
+                fid = _flag_id(title)
+                variant.red_flags[fid] = {"id": fid, "kind": kind, "severity": severity, "title": title,
+                                          "detail": detail, "source": source, "source_kind": skind, "auto": False}
+                raised.append(fid)
+            except ValueError as exc:
+                rejected.append({"item": title or json.dumps(raw)[:80], "reason": str(exc)})
+        if raised or cleared:
+            self.revision += 1
+            self.history.append({"revision": self.revision, "variant": variant_name,
+                                 "reason": str(args.get("reason") or "red flags"),
+                                 "changes": [f"red flag raised: {f}" for f in raised]
+                                 + [f"red flag cleared: {f}" for f in cleared],
+                                 "metric_deltas": []})
+        out: dict[str, Any] = {"variant": variant_name, "raised": raised, "cleared": cleared,
+                               "red_flags": self.red_flags(variant)}
+        if rejected:
+            out["rejected"] = rejected
+        return out
+
+    def red_flags(self, variant: Variant) -> list[dict[str, Any]]:
+        """Agent-raised flags plus the money flags the numbers imply, blockers first."""
+        flags = list(variant.red_flags.values()) + _money_flags(variant, self.profile.get("currency", "AED"))
+        return sorted(flags, key=lambda f: (FLAG_SEVERITIES.index(f["severity"]), FLAG_KINDS.index(f["kind"])))
+
     # ------------------------------------------------------------- compute
     def compute(self, variant: Variant) -> dict[str, Any]:
         cases: dict[str, Any] = {}
@@ -479,6 +544,7 @@ class BusinessModel:
                     "lines": [asdict(l) for l in v.lines.values()],
                     "results": v.results,
                     "sustainability": scorecard(v),
+                    "red_flags": self.red_flags(v),
                 }
                 for name, v in self.variants.items()
             },
@@ -487,6 +553,41 @@ class BusinessModel:
 
 
 # ---------------------------------------------------------------------- helpers
+FLAG_KINDS = ("law", "safety", "money", "nature", "other")
+FLAG_SEVERITIES = ("blocker", "warning")
+
+
+def _flag_id(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", title.strip().lower()).strip("_")[:40] or "flag"
+
+
+def _money_flags(variant: Variant, currency: str) -> list[dict[str, Any]]:
+    """Red flags read straight off the numbers: no agent judgement involved."""
+    fin = (variant.results or {}).get("financials") or {}
+    if not fin or not variant.lines:
+        return []
+
+    drivers = (variant.results or {}).get("top_drivers") or []
+    top = variant.inputs.get(drivers[0]["input"]) if drivers else None
+
+    def flag(fid, severity, title, case):
+        p = fin[case]["annual_profit"]
+        detail = f"Profit in the {case} case is {currency} {p:,.0f} a year."
+        if top:
+            lo, hi = sorted((top.pessimistic, top.optimistic))
+            detail += f" Biggest swing: {top.label.lower()} ({_fmt(lo, '')} to {_fmt(hi, top.unit)})."
+        # the source is the model's own numbers, plus where its most important input came from
+        source = f"Business model, {case} case" + (f" · {top.label}: {top.source}" if top else "")
+        return {"id": fid, "kind": "money", "severity": severity, "title": title, "detail": detail,
+                "source": source, "source_kind": "calc", "auto": True}
+
+    if fin.get("likely", {}).get("annual_profit", 0) <= 0:
+        return [flag("loses_money_likely", "blocker", "Loses money in the likely case", "likely")]
+    if fin.get("pessimistic", {}).get("annual_profit", 0) < 0:
+        return [flag("loses_money_pessimistic", "warning", "Loses money in the pessimistic case", "pessimistic")]
+    return []
+
+
 def _fmt(value: float, unit: str) -> str:
     v = tidy(value)
     text = f"{v:g}" if 0 < abs(v) < 0.01 else f"{v:,.2f}".rstrip("0").rstrip(".")

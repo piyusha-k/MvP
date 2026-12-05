@@ -15,6 +15,11 @@ from .tools.facts import FactStore
 from .tools.sources import turn_sources
 
 
+STAGES = (("questions", "Questions"), ("research", "Research"), ("money", "Money"), ("nature", "Nature"),
+          ("greener", "Greener plan"), ("done", "Done"))
+RESEARCH_TOOLS = {"lookup_facts", "web_search", "read_webpage", "web_fetch"}
+
+
 def _norm_url(url: str) -> str:
     url = url.strip().strip("<>\"'")
     url = re.sub(r"#.*$", "", url)
@@ -76,6 +81,38 @@ class Session:
         """The 'Sources' line for one reply, from that turn's tool results."""
         return turn_sources(entries, self.facts, lambda u: _norm_url(u) in self.seen_urls)
 
+    # ------------------------------------------------------------- progress
+    def progress(self) -> dict[str, Any]:
+        """Where the advisor is: Questions > Research > Money > Nature > Greener plan > Done.
+
+        Each stage is 'done' when its evidence is on the board, not when the agent says so. A stage
+        passed over on the way to a later one is 'skipped'; the first stage after the last done one is
+        'current'."""
+        variants = self.model.variants
+        rated = [n for n, v in variants.items() if v.sustainability]
+        greener = [n for n in variants if n != "baseline" and variants[n].results.get("financials")]
+        steps = [s for s in self.plan if s.get("status") not in ("skipped",)]
+        reached = {
+            "questions": any(t.get("role") == "user" for t in self.transcript)
+                         or any(k != "currency" for k in self.model.profile),
+            "research": bool(self.facts_used or self.seen_urls)
+                        or any(a.get("name") in RESEARCH_TOOLS and a.get("ok") for a in self.activity),
+            "money": any(v.results.get("financials") and v.lines for v in variants.values()),
+            "nature": bool(rated),
+            "greener": bool(greener),
+            "done": bool(greener) and any(n in rated for n in greener)
+                    and bool(steps) and all(s.get("status") == "done" for s in steps),
+        }
+        last = max((i for i, (k, _) in enumerate(STAGES) if reached[k]), default=-1)
+        stages = []
+        for i, (key, label) in enumerate(STAGES):
+            status = "done" if reached[key] else "skipped" if i < last else "current" if i == last + 1 else "todo"
+            stages.append({"key": key, "label": label, "status": status})
+        # questions only count as answered once the advisor has moved on to something else
+        if stages[0]["status"] == "done" and last == 0:
+            stages[0]["status"], stages[1]["status"] = "current", "todo"
+        return {"stages": stages}
+
     # ------------------------------------------------------------- dashboard
     def dashboard(self) -> dict[str, Any]:
         return {
@@ -90,6 +127,7 @@ class Session:
             "web_sources": list(self.seen_urls.values())[-30:],
             "activity": self.activity[-60:],
             "transcript": self.transcript,
+            "progress": self.progress(),
             "usage": self.usage,
         }
 

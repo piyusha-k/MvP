@@ -249,3 +249,82 @@ def test_reply_sources_skip_unverified_and_failed():
 
 def test_reply_sources_no_tools():
     assert session().reply_sources([]) == {"items": [], "tools_used": 0}
+
+
+# ------------------------------------------------------------------ red flags
+def _with_baseline(s):
+    run_flag = lambda args: asyncio.run(run_tool("flag_risk", args, s))
+    asyncio.run(run_tool("update_business_model", {"profile": {"idea": "plastic straws"}}, s))
+    return run_flag
+
+
+def test_flag_risk_law_needs_a_rule_and_shows_on_the_variant():
+    s = session()
+    flag = _with_baseline(s)
+    out, err = flag({"flags": [{"kind": "law", "title": "Blocked by law", "source": "assumption",
+                                "detail": "Single-use plastic straws are banned in the UAE from 2026."}]})
+    assert err and "fact:<ID> or web:<URL>" in out["rejected"][0]["reason"]
+    out, err = flag({"flags": [{"kind": "law", "title": "Blocked by law", "source": "fact:WS-01",
+                                "detail": "Single-use plastic straws are banned in the UAE from 2026."}]})
+    assert not err and out["raised"] == ["blocked_by_law"]
+    f = s.model.to_dict()["variants"]["baseline"]["red_flags"][0]
+    assert (f["severity"], f["source"], f["auto"]) == ("blocker", "fact:WS-01", False)
+    assert s.model.history[-1]["changes"] == ["red flag raised: blocked_by_law"]
+    out, err = flag({"clear": ["Blocked by law"]})
+    assert not err and out["cleared"] == ["blocked_by_law"] and out["red_flags"] == []
+
+
+def test_flag_risk_rejects_unknown_variant_and_bad_kind():
+    s = session()
+    out, err = asyncio.run(run_tool("flag_risk", {"variant": "greener", "flags": []}, s))
+    assert err and "does not exist" in out["error"]
+    flag = _with_baseline(s)
+    out, err = flag({"flags": [{"kind": "money", "title": "Too dear", "source": "user",
+                                "detail": "The entrepreneur cannot raise the money."}]})
+    assert err and "nothing was run" in out["error"]           # money flags are automatic, not the agent's
+
+
+def test_money_flags_come_from_the_numbers_and_greener_starts_clean():
+    from greenventure.demo import load_demo
+    s = session()
+    load_demo(s)
+    flags = s.model.to_dict()["variants"]["baseline"]["red_flags"]
+    assert [f["title"] for f in flags] == ["Loses money in the pessimistic case"]
+    assert "AED -184,570" in flags[0]["detail"] and flags[0]["auto"]
+    asyncio.run(run_tool("flag_risk", {"flags": [{"kind": "law", "title": "Needs a car-wash permit",
+        "severity": "warning", "source": "fact:WA-01", "detail": "Mobile washing needs a municipality permit."}]}, s))
+    flags = s.model.to_dict()["variants"]["baseline"]["red_flags"]
+    assert [f["kind"] for f in flags] == ["law", "money"]       # same severity: law before money
+    assert all(f["auto"] for f in s.model.to_dict()["variants"]["greener"]["red_flags"])
+
+
+# -------------------------------------------------------------------- progress
+def _stages(s):
+    return {x["key"]: x["status"] for x in s.dashboard()["progress"]["stages"]}
+
+
+def test_progress_follows_the_evidence_on_the_board():
+    s = session()
+    assert _stages(s)["questions"] == "current"
+    s.transcript.append({"role": "user", "text": "I want to sell plastic straws"})
+    assert _stages(s)["questions"] == "current"          # still asking until the advisor moves on
+    asyncio.run(run_tool("lookup_facts", {"query": "plastic ban"}, s))
+    st = _stages(s)
+    assert (st["questions"], st["research"], st["money"]) == ("done", "done", "current")
+
+
+def test_progress_marks_passed_over_stages_skipped_and_demo_waits_for_the_plan():
+    s = session()
+    asyncio.run(run_tool("update_business_model", {
+        "profile": {"idea": "x"},
+        "inputs": [{"name": "n", "likely": 10, "source": "user"}],
+        "lines": [{"id": "sales", "kind": "revenue", "formula": "n * 5"}]}, s))
+    st = _stages(s)
+    assert (st["research"], st["money"], st["nature"]) == ("skipped", "done", "current")
+    from greenventure.demo import load_demo
+    d = session()
+    load_demo(d)
+    st = _stages(d)
+    assert st["greener"] == "done" and st["done"] == "current"  # last plan step is still in progress
+    d.plan[-1]["status"] = "done"
+    assert _stages(d)["done"] == "done"
